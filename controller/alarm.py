@@ -5,10 +5,9 @@ import numpy as np
 import time
 import atexit
 import json
-import subprocess
+import importlib
 import os
 #import debugpy
-from threading import Thread
 from alarmconstants import *
 from email.mime.text import MIMEText
 
@@ -19,7 +18,7 @@ from email.mime.text import MIMEText
 
 debug = False
 LISTEN_PORT = 8080
-SOUNDS_DIR_PREFIX = "./sounds/"
+SOUNDS_DIR_PREFIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sounds") + os.sep
 
 armed = False  # initial condition
 alarmed = False
@@ -35,7 +34,7 @@ everTriggered = {}
 currentlyTriggeredDevices = {}  # map of {string hex id:int alarmTimeSec}
 currentlyMissingDevices = []
 everMissingDevices = {}
-denonPlayThread = 0
+soundPlugin = None
 lastSentMessageTimeMsec = 0
 lastAlarmTime = 0
 armSetTimeSec = 0  # movement detection devices tend to send an alarm signal shortly after being powered on. This is used to ignore such signals if they occur within a few seconds of arming.
@@ -60,7 +59,6 @@ alwaysKeepOnSet = {
     "0x40",
     "0x50",
 }  # set of devices to always keep powered on (active). This should be limited to non-emitting sensors. #TODO: removing this logic inhibited the intended operation of the garage door sensor when disarmed. It makes sense to always have non-relay devices transmitting and not respond to base power commands, with base filtering the.
-avrSoundChannel = "SAT/CBL"
 quickSetAlarmProfiles = []  # quick set alarm profile buttons in UI (subset of all profiles, indexed by respective array index, loaded from alarmProfiles.json)
 
 #TODO: decouple DENON code into a generic audio output module: power commands, cur channel remembering, channel switching, channel return prior to off, volume command with memory, play command, output device auto-selection...
@@ -73,6 +71,25 @@ def getThisDirAddress():
 
 def getSoundPath(soundFileName):
     return SOUNDS_DIR_PREFIX + soundFileName if soundFileName else soundFileName
+
+
+def handleSoundPluginEvent(eventType, payload):
+    if eventType == SOUND_PLAYBACK_FAILED_EVENT:
+        print(f"SOUND PLUGIN FAILED: {payload}")
+    else:
+        print(f"SOUND PLUGIN EVENT: {eventType} {payload}")
+
+
+def loadSoundPlugin():
+    pluginModule = importlib.import_module(
+        f"plugins.{SOUND_OUTPUT_PLUGIN_NAME}.plugin"
+    )
+    return pluginModule.create_plugin(handleSoundPluginEvent)
+
+
+def emitSoundEvent(eventType, payload=None):
+    if soundPlugin:
+        soundPlugin.handle_event(eventType, payload)
 
 
 with open(getThisDirAddress() + "/alarmProfiles.json", "r") as file:
@@ -314,21 +331,11 @@ def encodeLine(message):  # [myCanId, addressee, message, myDeviceType]
 
 def sendMessage(messageArray):
     global lastSentMessageTimeMsec
-    global denonPlayThread
 
     outgoing = encodeLine(messageArray)
     ser.write(bytearray(outgoing, "ascii"))
     ser.flushOutput()
     lastSentMessageTimeMsec = getTimeMsec()
-    if messageArray[1] == DENON_ID or messageArray[1] == BROADCAST_ID:
-        if messageArray[2] == ALARM_ENABLE_COMMAND and not (
-            denonPlayThread and denonPlayThread.is_alive()
-        ):
-            denonPlayThread = Thread(
-                target=playDenonThreadMain,
-                args=(currentlyTriggeredDevices, everTriggeredWithinAlarmCycle),
-            )
-            denonPlayThread.start()
 
 
 def getCurrentProfileSoundByteData():
@@ -420,124 +427,47 @@ def possiblyAddMember(msg):
                 )
 
 
-def playDenonThreadMain(currentlyTriggeredDevices, everAlarmedDuringAlarm):
-    cwd = getThisDirAddress()
-    playCommandArray = MP3_PLAYER_PROGRAM
-    volume = "55"  # defaul
-    ####types of sounds####
-    # test sound from TEST_ALARM_ID
-    # pick up your phones from CHECK_PHONES_ID
-    # sound byte override
-    # fall back to saying the sensors that are activated
-
-    playCommandArray, volume = determineStuffToPlay(
-        playCommandArray, volume, everAlarmedDuringAlarm, currentlyTriggeredDevices
-    )
-    startPowerStatus, startChannelStatus, startVolume = getDenonInitialState(cwd)
-    if (
-        startPowerStatus == False
-        and startChannelStatus == False
-        and startVolume == False
-    ):
-        return
-    setDenonPlayState(startPowerStatus, startChannelStatus, volume, cwd)
-    playDenonSounds(playCommandArray, cwd)
-    setDenonOriginalState(startPowerStatus, startChannelStatus, startVolume, cwd)
-
-
-def determineStuffToPlay(
-    playCommandArray, volume, everAlarmedDuringAlarm, currentlyTriggeredDevices
-):
-    sound = ""
-    # playCommandArray.append(getSoundPath("alert.mp3"))
+def buildSoundPlayRequest(everAlarmedDuringAlarm, currentlyTriggeredDevices):
+    soundFiles = []
+    volume = DENON_DEFAULT_VOLUME
 
     if hex(TEST_ALARM_ID) in currentlyTriggeredDevices:
-        sound = getSoundPath("thisisatest.mp3")
+        soundFiles.append(getSoundPath("thisisatest.mp3"))
         currentlyTriggeredDevices.pop(hex(TEST_ALARM_ID))
     elif hex(CHECK_PHONES_ID) in currentlyTriggeredDevices:
-        sound = getSoundPath("checkyourphones.mp3")
-        volume = "79"
+        soundFiles.append(getSoundPath("checkyourphones.mp3"))
+        volume = CHECK_PHONES_SOUND_VOLUME
         currentlyTriggeredDevices.pop(hex(CHECK_PHONES_ID))
     else:
-        playCommandArray.append(getSoundPath("alert.mp3"))
+        soundFiles.append(getSoundPath("alert.mp3"))
         soundByteOverride, volumeOverride = getCurrentProfileSoundByteData()
         if soundByteOverride and volumeOverride:
             volume = volumeOverride
-            sound = getSoundPath(soundByteOverride)
+            soundFiles.append(getSoundPath(soundByteOverride))
+        else:
+            for device in everAlarmedDuringAlarm:
+                resolvedMp3 = MP3_ALARM_DICTIONARY.get(device)
+                if resolvedMp3:
+                    soundFiles.append(getSoundPath(resolvedMp3))
 
-    # if special case sound found above, use it
-    if sound:
-        playCommandArray.append(sound)
-    # otherwise, play names of sensors active
-    else:
-        for device in everAlarmedDuringAlarm:
-            resolvedMp3 = MP3_ALARM_DICTIONARY[device]
-            if resolvedMp3:
-                playCommandArray.append(getSoundPath(resolvedMp3))
-        # playCommandArray.append(getSoundPath('compromised.mp3'))
-
-    return playCommandArray, volume
+    return {
+        "sound_files": soundFiles,
+        "volume": volume,
+        "reason": "alarm_triggered",
+    }
 
 
-def playDenonSounds(playCommandArray, cwd):
-    # play sound(s)
-    subprocess.run(playCommandArray, cwd=cwd)
+def profileUsesSoundOutput():
+    outputDevices = alarmProfiles[currentAlarmProfile].get("alarmOutputDevices")
+    return outputDevices is None or hex(DENON_ID) in outputDevices
 
 
-def setDenonPlayState(startPowerStatus, startChannelStatus, volume, cwd):
-    # turn on and switch to $avrSoundChannel if previously off OR previously channel isn't $avrSoundChannel;
-    # then sleep the appropriate number of seconds to let denon get ready
-    if startPowerStatus != "ON" or startChannelStatus != avrSoundChannel:
-        subprocess.run("./denonon.sh", cwd=cwd)
-        time.sleep(8 if startPowerStatus != "ON" else 3)
-
-    # set volume
-    subprocess.run(["./denonvol.sh", str(volume)], cwd=str(cwd))
-
-
-def setDenonOriginalState(startPowerStatus, startChannelStatus, startVolume, cwd):
-    # turn off if was off before
-    if startPowerStatus != "ON":  # TODO: add condition: and the alarm has been canceled
-        subprocess.run(getThisDirAddress() + "/denonoff.sh", cwd=cwd)
-    # otherwise, set volume to old volume
-    else:
-        subprocess.run(["./denonvol.sh", startVolume], cwd=cwd)
-        if startChannelStatus != avrSoundChannel:
-            subprocess.run(["./denonchannel.sh", startChannelStatus], cwd=cwd)
-
-
-def getDenonInitialState(cwd):
-    # store original power status
-    startPowerStatus = str(
-        subprocess.run(
-            "./denonpowerstatus.sh", cwd=cwd, stderr=None, capture_output=True
-        ).stdout
-    ).translate({ord(c): None for c in "b\\n'"})
-
-    # if cannot find denon, cannot play -> exit thread
-    if startPowerStatus == "":
-        print(">>>>DENON NOT FOUND")
-        return False, False, False  # signals quit now
-
-    # store original channel
-    startChannelStatus = str(
-        subprocess.run(
-            "./denonchannelstatus.sh", cwd=cwd, stderr=None, capture_output=True
-        ).stdout
-    ).translate({ord(c): None for c in "b\\n'"})
-
-    # store original volume
-    tempvol = str(
-        subprocess.run(
-            "./denonvolumestatus.sh", cwd=cwd, stderr=None, capture_output=True
-        ).stdout
-    ).translate({ord(c): None for c in "b\\n'"})
-    if tempvol == "--":
-        tempvol = "0"
-
-    startVolume = str(int(float(tempvol) + 81))
-
-    return startPowerStatus, startChannelStatus, startVolume
+def requestAlarmSound():
+    if profileUsesSoundOutput():
+        emitSoundEvent(
+            SOUND_PLAY_REQUESTED_EVENT,
+            buildSoundPlayRequest(everTriggeredWithinAlarmCycle, currentlyTriggeredDevices),
+        )
 
 
 def getFriendlyDeviceName(address):
@@ -880,9 +810,11 @@ def stopAlarm(trigger = "unspecified"):
     sendMessage( #turn off existing alarms blaring, not sensors
         [HOME_BASE_ID, BROADCAST_ID, ALARM_DISABLE_COMMAND, DEVICE_TYPE_HOMEBASE]
     )
+    emitSoundEvent(SOUND_STOP_REQUESTED_EVENT, {"reason": trigger})
 
 
 def run(webserver_message_queue):
+    global soundPlugin
     global currentlyTriggeredDevices
     global everTriggeredWithinAlarmCycle
     global prev_pastEvents
@@ -902,6 +834,7 @@ def run(webserver_message_queue):
     global currentAlarmProfile
     global alwaysKeepOnSet  # TODO: LEGACY - for unpowered devices that listen to on/off commands. In new iteration, only powered devices should listen to this.
 
+    soundPlugin = loadSoundPlugin()
     resetMemberDevices()
 
     atexit.register(exitSteps)
@@ -1153,6 +1086,9 @@ def sendAlarmMessage(armed, alarmed):
                 DEVICE_TYPE_HOMEBASE,
             ]
         )
+
+    if armed and alarmed:
+        requestAlarmSound()
 
 
 def getCurrentProfileAlarmTime():
