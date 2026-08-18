@@ -7,10 +7,9 @@ import atexit
 import json
 import subprocess
 import os
-import debugpy
+#import debugpy
 from threading import Thread
 from alarmconstants import *
-import smtplib
 from email.mime.text import MIMEText
 
 # DEBUGGER debugpy
@@ -20,8 +19,8 @@ from email.mime.text import MIMEText
 
 debug = False
 LISTEN_PORT = 8080
+SOUNDS_DIR_PREFIX = "./sounds/"
 
-smtpClient = None
 armed = False  # initial condition
 alarmed = False
 pastEvents = []
@@ -72,28 +71,14 @@ def getThisDirAddress():
     return os.path.dirname(__file__)
 
 
+def getSoundPath(soundFileName):
+    return SOUNDS_DIR_PREFIX + soundFileName if soundFileName else soundFileName
+
+
 with open(getThisDirAddress() + "/alarmProfiles.json", "r") as file:
     tempAlarmProfiles = json.loads(file.read())
     alarmProfiles = tempAlarmProfiles["profiles"]
     quickSetAlarmProfiles = tempAlarmProfiles["quickSetAlarmProfiles"]
-
-
-try:
-    with open(getThisDirAddress() + "/server-keys/smtp.json", "r") as file:
-        smtpOptions = json.loads(file.read())
-    try:
-        smtpClient = smtplib.SMTP(smtpOptions["smtp_server"], smtpOptions["smtp_port"])
-        smtpClient.starttls();
-        smtpClient.login(smtpOptions.get("login"), smtpOptions.get("password"));
-        print("SMTP: ready - email alerts enabled on " + smtpOptions["smtp_server"] + ":" + smtpOptions["smtp_port"]);
-    except Exception as e:
-        print("SMTP: Could not establish connection - email alerts disabled")
-        smtpClient = None
-except Exception as e:
-    print("No SMTP options file found - email alerts disabled")
-    smtpOptions = None
-
-    
 
 # serial message format:
 #   {sender id hex}-{receiver id hex}-{message hex}-{devicetype hex}\n
@@ -206,12 +191,6 @@ def setCurrentAlarmProfile(
 def addEvent(event):
     global pastEvents
     pastEvents.append(event);
-    if (smtpClient and "ALARM" in event['event']):
-        msg = MIMEText('BOBIK ALERT: ' + json.dumps(event));
-        msg['Subject'] = 'BOBIK ALERT: ' + event['event']
-        msg['From'] = "Bobik"
-        msg['To'] = 'recipient@example.com'
-        smtpClient.sendmail(msg["from"], smtpOptions.get("recipient"), msg.as_string());
 
 
 def getArmedStatus():
@@ -470,21 +449,21 @@ def determineStuffToPlay(
     playCommandArray, volume, everAlarmedDuringAlarm, currentlyTriggeredDevices
 ):
     sound = ""
-    # playCommandArray.append("./alert.mp3")
+    # playCommandArray.append(getSoundPath("alert.mp3"))
 
     if hex(TEST_ALARM_ID) in currentlyTriggeredDevices:
-        sound = "thisisatest.mp3"
+        sound = getSoundPath("thisisatest.mp3")
         currentlyTriggeredDevices.pop(hex(TEST_ALARM_ID))
     elif hex(CHECK_PHONES_ID) in currentlyTriggeredDevices:
-        sound = "checkyourphones.mp3"
+        sound = getSoundPath("checkyourphones.mp3")
         volume = "79"
         currentlyTriggeredDevices.pop(hex(CHECK_PHONES_ID))
     else:
-        playCommandArray.append("./alert.mp3")
+        playCommandArray.append(getSoundPath("alert.mp3"))
         soundByteOverride, volumeOverride = getCurrentProfileSoundByteData()
         if soundByteOverride and volumeOverride:
             volume = volumeOverride
-            sound = soundByteOverride
+            sound = getSoundPath(soundByteOverride)
 
     # if special case sound found above, use it
     if sound:
@@ -494,8 +473,8 @@ def determineStuffToPlay(
         for device in everAlarmedDuringAlarm:
             resolvedMp3 = MP3_ALARM_DICTIONARY[device]
             if resolvedMp3:
-                playCommandArray.append(resolvedMp3)
-        # playCommandArray.append('compromised.mp3')
+                playCommandArray.append(getSoundPath(resolvedMp3))
+        # playCommandArray.append(getSoundPath('compromised.mp3'))
 
     return playCommandArray, volume
 
@@ -677,9 +656,6 @@ def exitSteps():
     sendMessage(
         [HOME_BASE_ID, BROADCAST_ID, SENSOR_POWER_OFF_COMMAND, DEVICE_TYPE_HOMEBASE]
     )  # all devices off (broadcast)
-
-    if smtpClient:
-        smtpClient.quit()
 
     print("\nPAST EVENTS LIST FOLLOWS:")
     for line in pastEvents:
