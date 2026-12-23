@@ -133,6 +133,7 @@
     }, {
         "index": 19,
         "name": "Away - LOUD 1min",
+        "smtpProfileId": 1,
         "sensorsThatTriggerAlarm": ["0x80", "0x75", "0x31", "0x30", "0x40", "0x50", "0x60", "0x61", "0x62"],
         "missingDevicesThatTriggerAlarm": [],
         "alarmOutputDevices": ["0x99", "0x77", "0x10", "0x15"],

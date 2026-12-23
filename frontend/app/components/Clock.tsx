@@ -41,6 +41,7 @@ const Clock: React.FC = () => {
 
   return (
     <div className="clock">
+      <span className="clock-day">{now.toLocaleString(navigator.language, { weekday: "short" })} </span>
       {now.toLocaleString(navigator.language, {
         month: "numeric",   // "1" … "12"
         day: "numeric",     // "1" … "31"

@@ -8,6 +8,7 @@ import styled, {css} from "styled-components";
 import { AppStateSlice } from "./AppStateSlice";
 import Clock from "@components/Clock";
 import PowerIndicator from "@components/PowerIndicator";
+import { useFitHeader } from "@components/useFitHeader";
 
 const ButtonSizeStyle = css`
     width: 100%;
@@ -75,6 +76,7 @@ const AlarmEnableButton: React.FC<{
     // };
 
     const buttonText = isArmed ? `ARMED : ${profileName.toUpperCase()}` : "DISARMED";
+    const buttonRef = useFitHeader<HTMLButtonElement>(!showIcon, buttonText);
     // const TapText = styled.div`
     //     font-size: .75em;
     // `;
@@ -84,7 +86,7 @@ const AlarmEnableButton: React.FC<{
     });
 
     return (<div className={"line_height_reduced"} style={{ width: "100%" }}>
-        <CompositeStyledButton className={`alarm-state-button ${className} ${isArmed ? 'alarm-state-on' : 'alarm-state-off'}`} onClick={(e)=>{e.currentTarget.blur(); /*handler(e);*/}}>
+        <CompositeStyledButton ref={buttonRef} className={`alarm-state-button ${className} ${isArmed ? 'alarm-state-on' : 'alarm-state-off'}`} onClick={(e)=>{e.currentTarget.blur(); /*handler(e);*/}}>
             {showIcon ? <Image className={`fadeoutImageRound scale_mobile ${alarmTriggered ? 'invertTransitions' : ''}`} alt="" height="90" width="90" src={isArmed ? imgSrcArmed : imgSrcDisarmed}></Image> : <PowerIndicator secondsPerRotation={isArmed ? 1 : 0} color={isArmed ? "cyan" : "maroon"} dotColor={isArmed ? "#215dbe" : "red"}></PowerIndicator>}
                 <Clock></Clock>
                 <div className={"alarm-profile"}>

@@ -1,0 +1,5 @@
+# mail credentials, see plugins/smtp/README.md
+smtp-config.json
+gmail-token.json
+client_secret*.json
+smtp-state.json

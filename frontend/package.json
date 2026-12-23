@@ -8,6 +8,10 @@
   ],
   "scripts": {
     "dev": "next dev",
+    "dev:fake": "NEXT_PUBLIC_API_URL=http://localhost:8080 NEXT_PUBLIC_VIDEO_URL=http://localhost:8080/video/ next dev",
+    "dev:fake:lan": "IP=$(ipconfig getifaddr $(route -n get default | awk '/interface:/ {print $2}')); NEXT_PUBLIC_API_URL=http://$IP:8080 NEXT_PUBLIC_VIDEO_URL=http://$IP:8080/video/ next dev",
+    "fake-server": "python3 fakeserver/fake_server.py",
+    "fake-server:lan": "python3 fakeserver/fake_server.py --lan",
     "build": "next build",
     "outputBuildId": "head -c 6 ./.next/BUILD_ID > ./out/_next/BUILD_ID && echo \" built on $(date)\" >> ./out/_next/BUILD_ID && echo \"$(cat ./.next/BUILD_ID) $(date)\" >> ../BUILD_IDS",
     "build-static": "export NEXT_BUILD_CONFIG=\"static\" && next build && npm run outputBuildId && cp ./public/manifest.json ./out/manifest.json && cp -r ./public/favicon.ico ./out/ && cat ./out/_next/BUILD_ID",

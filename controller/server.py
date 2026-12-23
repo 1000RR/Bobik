@@ -203,6 +203,14 @@ async def setAlarmProfile(sid, message):
     )
 
 
+@sio.on("setSmtpProfile")
+async def setSmtpProfile(sid, message):
+    enqueueAlarmRequest(
+        "SET-SMTP-PROFILE-" + str(message["message"]),
+        getClientIp(sio.get_environ(sid) or {}),
+    )
+
+
 
 async def updateStateTask():
     last_status_str = ""

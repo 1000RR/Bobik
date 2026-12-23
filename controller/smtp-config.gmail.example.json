@@ -1,0 +1,8 @@
+{
+    "method": "gmail",
+    "from": "bobik@gmail.com",
+    "to": ["you@example.com", "someone-else@example.com"],
+    "cc": [],
+    "bcc": [],
+    "batchSeconds": 5
+}

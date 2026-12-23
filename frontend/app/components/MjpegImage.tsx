@@ -1,8 +1,9 @@
 /* eslint-disable @next/next/no-img-element */
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useLayoutEffect, useRef, useState } from "react";
 import PowerIndicator from "@components/PowerIndicator";
 import { useSelector } from "react-redux";
 import { AppStateSlice } from "@components/AppStateSlice";
+import ParseUtils from "@src/ParseUtils";
 
 type MjpegImageProps = {
   /** Your MJPEG endpoint, e.g. "/video/" */
@@ -13,8 +14,6 @@ type MjpegImageProps = {
   initialBackoff?: number;
   /** Max retry delay after exponential backoff (ms). */
   maxBackoff?: number;
-  /** Pass through to the underlying <img> (className, style, alt, etc.). */
-  imgProps?: Omit<React.ImgHTMLAttributes<HTMLImageElement>, "src" | "onLoad" | "onError">;
   videoSize?: VIDEO_SIZE;
 };
 
@@ -24,32 +23,63 @@ export enum VIDEO_SIZE {
   LARGE = "large"
 }
 
+type LastFrame = { canvas: HTMLCanvasElement; pausedAt: Date };
+
+/** The picture each stream showed when it was last stopped, by src. Shown while the stream reconnects. */
+const lastFrames = new Map<string, LastFrame>();
+
+const saveLastFrame = (src: string, video: HTMLImageElement) => {
+  if (!video.naturalWidth) return;
+  const canvas = document.createElement("canvas");
+  canvas.width = video.naturalWidth;
+  canvas.height = video.naturalHeight;
+  canvas.getContext("2d")?.drawImage(video, 0, 0);
+  lastFrames.set(src, { canvas, pausedAt: new Date() });
+};
+
+/**
+ * The stream's <img>, created on first use inside the given iframe. Browsers keep downloading a stream after its
+ * <img> is removed from the page, and Safari does so even if its src is cleared. Removing the iframe that
+ * the <img> belongs to ends the download everywhere.
+ */
+const getVideo = (frame: HTMLIFrameElement | null): HTMLImageElement | null => {
+  const frameDocument = frame?.contentDocument;
+  if (!frameDocument?.body) return null;
+  const existing = frameDocument.querySelector("img");
+  if (existing) return existing;
+  const video = frameDocument.createElement("img");
+  video.alt = "";
+  video.style.cssText = "display: block; width: 100vw; height: 100vh; object-fit: contain;";
+  frameDocument.body.style.margin = "0";
+  frameDocument.body.append(video);
+  return video;
+};
+
 const MjpegImage: React.FC<MjpegImageProps> = ({
   src,
   refreshMs = 60_000,
   initialBackoff = 1_000,
   maxBackoff = 15_000,
-  imgProps = {},
   videoSize: VideoSize
 }) => {
-  const [bustedSrc, setBustedSrc] = useState<string>("");
+  const [isLive, setIsLive] = useState<boolean>(false);
+  const [aspectRatio, setAspectRatio] = useState<string | undefined>(undefined);
+  const [lastFrame] = useState<LastFrame | undefined>(() => lastFrames.get(src));
   const backoffRef = useRef<number>(initialBackoff);
   const timerRef = useRef<number | null>(null);
-  const mountedRef = useRef<boolean>(false);
+  const retryTimerRef = useRef<number | undefined>(undefined);
+  const runningRef = useRef<boolean>(false);
+  const hasLiveFrameRef = useRef<boolean>(false);
   const [videoSize, setVideoSize] = useState<VIDEO_SIZE>(VideoSize ?? VIDEO_SIZE.LARGE);
   const overlayRef = useRef<HTMLDivElement>(null);
-  const videoElementRef = useRef<HTMLImageElement>(null);
+  const videoFrameRef = useRef<HTMLIFrameElement>(null);
+  const lastFrameRef = useRef<HTMLCanvasElement>(null);
   const videoEnclosureRef = useRef<HTMLDivElement>(null);
   const alarmStatusIndicatorRef = useRef<HTMLDivElement>(null);
   const fullscreenButtonRef = useRef<HTMLDivElement>(null);
   const isArmed = useSelector(function (state: AppStateSlice) { 
         return state.appState.status?.armStatus === "ARMED"
     });
-
-  const bust = useCallback(() => {
-    const sep = src.includes("#") ? "&" : "#";
-    setBustedSrc(`${src}${sep}t=${Date.now()}`);
-  }, [src]);
 
   const stopTimer = useCallback(() => {
     if (timerRef.current) {
@@ -58,34 +88,49 @@ const MjpegImage: React.FC<MjpegImageProps> = ({
     }
   }, []);
 
-  const startTimer = useCallback(() => {
+  const startTimer = useCallback((bust: () => void) => {
     stopTimer();
     if (refreshMs > 0) {
       timerRef.current = window.setInterval(bust, refreshMs);
     }
-  }, [refreshMs, bust, stopTimer]);
+  }, [refreshMs, stopTimer]);
 
-  const restartWithBackoff = useCallback(() => {
+  const restartWithBackoff = useCallback((bust: () => void) => {
     stopTimer();
     const delay = backoffRef.current;
     backoffRef.current = Math.min(Math.ceil(backoffRef.current * 1.6), maxBackoff);
-    window.setTimeout(() => {
-      if (!mountedRef.current) return;
-      bust();
-    }, delay);
-  }, [maxBackoff, bust, stopTimer]);
+    window.clearTimeout(retryTimerRef.current);
+    retryTimerRef.current = window.setTimeout(bust, delay);
+  }, [maxBackoff, stopTimer]);
 
-  const handleLoad = useCallback(() => {
-    backoffRef.current = initialBackoff; // reset on success
-    startTimer();
-  }, [initialBackoff, startTimer]);
+  const bust = useCallback(function bust() {
+    const video = getVideo(videoFrameRef.current);
+    if (!runningRef.current || !video) return;
+    video.onload = () => {
+      if (!runningRef.current) return;
+      hasLiveFrameRef.current = true;
+      setAspectRatio(`${video.naturalWidth} / ${video.naturalHeight}`);
+      setIsLive(true);
+      backoffRef.current = initialBackoff; // reset on success
+      startTimer(bust);
+    };
+    video.onerror = () => {
+      if (!runningRef.current) return;
+      hasLiveFrameRef.current = false;
+      setIsLive(false);
+      restartWithBackoff(bust);
+    };
+    const sep = src.includes("#") ? "&" : "#";
+    video.src = `${src}${sep}t=${Date.now()}`;
+  }, [src, initialBackoff, startTimer, restartWithBackoff]);
 
-  const handleError = useCallback(() => {
-    restartWithBackoff();
-  }, [restartWithBackoff]);
+  // Some browsers swap the iframe's document for a new one once it has loaded
+  const handleFrameLoad = useCallback(() => {
+    if (!videoFrameRef.current?.contentDocument?.querySelector("img")) bust();
+  }, [bust]);
 
   const handleClick = useCallback(() => {
-    if (videoElementRef?.current?.classList.contains('full')) {
+    if (videoFrameRef?.current?.classList.contains('full')) {
       return;
     }
     if (videoSize == VIDEO_SIZE.LARGE) {
@@ -105,12 +150,21 @@ const MjpegImage: React.FC<MjpegImageProps> = ({
 
    const handleToggleFullscreenClick = useCallback((event: React.MouseEvent<HTMLDivElement, MouseEvent>) => {
     videoEnclosureRef.current?.classList.toggle('video-maximized');
-    videoElementRef.current?.classList.toggle('full');
+    videoFrameRef.current?.classList.toggle('full');
+    lastFrameRef.current?.classList.toggle('full');
     alarmStatusIndicatorRef.current?.classList.toggle('displaynone');
-  }, [videoElementRef, videoEnclosureRef, alarmStatusIndicatorRef]);
+  }, [videoFrameRef, videoEnclosureRef, alarmStatusIndicatorRef]);
 
-  useEffect(() => {
-    mountedRef.current = true;
+  useLayoutEffect(() => {
+    if (lastFrame) {
+      lastFrameRef.current?.getContext("2d")?.drawImage(lastFrame.canvas, 0, 0);
+    }
+  }, [lastFrame]);
+
+  // A layout effect, as its cleanup still finds the iframe in the page
+  useLayoutEffect(() => {
+    const frame = videoFrameRef.current;
+    runningRef.current = true;
     bust(); // kick off
 
     const vis = () => {
@@ -121,18 +175,27 @@ const MjpegImage: React.FC<MjpegImageProps> = ({
     document.addEventListener("visibilitychange", vis);
     window.addEventListener("online", online);
 
-    return () => {``
-      mountedRef.current = false;
+    return () => {
+      runningRef.current = false;
       stopTimer();
+      window.clearTimeout(retryTimerRef.current);
+      const video = getVideo(frame);
+      if (video && hasLiveFrameRef.current) {
+        saveLastFrame(src, video);
+      }
+      hasLiveFrameRef.current = false;
+      video?.remove();
+      frame?.contentWindow?.stop();
       document.removeEventListener("visibilitychange", vis);
       window.removeEventListener("online", online);
     };
-  }, [bust, stopTimer]);
+  }, [src, bust, stopTimer]);
+
+  const showLastFrame = !isLive && !!lastFrame;
+  const isEmpty = !isLive && !lastFrame;
 
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    bustedSrc.length ? 
-    <div style={{width: "fit-content", height: "fit-content", position: "relative"}} ref={videoEnclosureRef}>
+    <div style={{width: "fit-content", height: "fit-content", position: "relative"}} ref={videoEnclosureRef} data-empty={isEmpty || undefined}>
       <div ref={fullscreenButtonRef} className="video-fullscreen-button" onClick={handleToggleFullscreenClick}>
         <img src={"/assets/fullscreen.svg"} height="50" width="50" alt="Toggle Fullscreen" />
       </div>
@@ -143,21 +206,29 @@ const MjpegImage: React.FC<MjpegImageProps> = ({
         ref={overlayRef}
         className="video-overlay flash">{videoSize[0].toUpperCase()}
       </div>
-      <img
-          {...imgProps}
-          className={`video roundedCorners ${videoSize}`}
-          id={"securityVideo"}
-          src={bustedSrc}
-          onLoad={handleLoad}
-          onError={handleError}
-          onClick={handleClick}
-          alt=""
-          ref={videoElementRef}
-      />
-      <style>{`
-        
-      `}</style>
-    </div> : <></>
+      <div onClick={handleClick}>
+        <iframe
+            className={`video roundedCorners ${videoSize}`}
+            id={"securityVideo"}
+            title="Security video"
+            tabIndex={-1}
+            style={isLive ? {aspectRatio} : {display: "none"}}
+            onLoad={handleFrameLoad}
+            ref={videoFrameRef}
+        />
+        {lastFrame && <canvas
+            className={`video video-last-frame roundedCorners ${videoSize}`}
+            width={lastFrame.canvas.width}
+            height={lastFrame.canvas.height}
+            style={showLastFrame ? {} : {display: "none"}}
+            ref={lastFrameRef}
+        />}
+      </div>
+      {isEmpty && <div className="video-waiting-label">Waiting for video…</div>}
+      {showLastFrame && <div className="video-last-frame-label">
+        Reconnecting. Picture from {ParseUtils.formatDate(lastFrame.pausedAt)}
+      </div>}
+    </div>
   );
 };
 

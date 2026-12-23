@@ -1,0 +1,41 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "fake-server",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "fake-server"
+      ],
+      "port": 8080
+    },
+    {
+      "name": "ui-fake",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev:fake"
+      ],
+      "port": 3000
+    },
+    {
+      "name": "fake-server-lan",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "fake-server:lan"
+      ],
+      "port": 8080
+    },
+    {
+      "name": "ui-fake-lan",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev:fake:lan"
+      ],
+      "port": 3000
+    }
+  ]
+}

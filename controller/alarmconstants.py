@@ -119,3 +119,93 @@ FLOAT_DELAY_BETWEEN_POWER_ON_COMMANDS_SEC = 0.15
 FLOAT_ALARM_TEST_LENGTH_TIME_SEC = 0.05
 
 MP3_PLAYER_PROGRAM = ["/usr/bin/mpg123", "-o", "alsa", "-a", "hw:2,0"] #specific to raspberry pi 4b / Raspberry Pi OS 64
+
+# EMAIL (SMTP) PROFILES - one is active at a time, picked in the UI under Advanced > Email Alerts,
+# or by tapping the e-mail icon, which goes through them in this order.
+# The way of sending, recipients and default batch time are in smtp-config.json (see plugins/smtp/README.md).
+#
+# Each rule emails the listed event log messages, matched by how they start:
+#   "when": "ARMED" / "DISARMED" / "ANY" - alarm state in which they are emailed
+# ARMED, DISARMED and FINISHED ALARM events always count as happening while armed.
+# The first profile is the default.
+#
+# "id" is a unique whole number. An alarm profile in alarmProfiles.json can name it as "smtpProfileId"
+# to switch to that email profile whenever the alarm profile is set. Keep ids as they are when reordering.
+#
+# "batchSeconds" overrides the "batchSeconds" of smtp-config.json for that profile:
+#   -1 = no override, 0 = email every event individually,
+#   up to 60 = events logged within this many seconds of the first one go into the same email
+# Anything else is logged at startup and replaced by 5.
+
+SMTP_ALARM_EVENTS = ["SENSOR TRIGGERED WITH ALARM", "FINISHED ALARM"]
+SMTP_MISSING_ALARM_EVENTS = ["NEW MISSING DEVICE, ALARM"]
+SMTP_MISSING_NO_ALARM_EVENTS = [
+    "NEW MISSING DEVICE, NO ALARM",
+    "MISSING DEVICE IS BACK ONLINE",
+]
+SMTP_DISARM_EVENTS = ["DISARMED"]
+SMTP_NON_ALARMING_TRIGGER_EVENTS = ["SENSOR TRIGGERED WITH NO ALARM"]
+SMTP_OTHER_EVENTS = [
+    "ARMED",
+    "SET PROFILE",
+    "SENSOR TRIGGER STOPPED",
+    "NEW MEMBER",
+    "STARTING SENDING DEBUG CAN MESSAGE",
+    "STOPPING SENDING DEBUG CAN MESSAGE",
+]
+SMTP_ALL_EVENTS_EXCEPT_MISSING = (
+    SMTP_ALARM_EVENTS
+    + SMTP_DISARM_EVENTS
+    + SMTP_NON_ALARMING_TRIGGER_EVENTS
+    + SMTP_OTHER_EVENTS
+)
+
+SMTP_PROFILES = [
+    {"id": 0, "name": "Off", "batchSeconds": -1, "rules": []},
+    {
+        "id": 1,
+        "name": "Armed: Alarms, Disarm, and Non-Alarming Device Triggered",
+        "batchSeconds": -1,
+        "rules": [
+            {
+                "events": SMTP_ALARM_EVENTS
+                + SMTP_MISSING_ALARM_EVENTS
+                + SMTP_DISARM_EVENTS
+                + SMTP_NON_ALARMING_TRIGGER_EVENTS,
+                "when": "ARMED",
+            }
+        ],
+    },
+    {
+        "id": 2,
+        "name": "Armed: Alarms, Disarm",
+        "batchSeconds": -1,
+        "rules": [
+            {
+                "events": SMTP_ALARM_EVENTS
+                + SMTP_MISSING_ALARM_EVENTS
+                + SMTP_DISARM_EVENTS,
+                "when": "ARMED",
+            }
+        ],
+    },
+    {
+        "id": 3,
+        "name": "Disarmed & Armed: All Events",
+        "batchSeconds": -1,
+        "rules": [
+            {
+                "events": SMTP_ALL_EVENTS_EXCEPT_MISSING
+                + SMTP_MISSING_ALARM_EVENTS
+                + SMTP_MISSING_NO_ALARM_EVENTS,
+                "when": "ANY",
+            }
+        ],
+    },
+    {
+        "id": 4,
+        "name": "Disarmed & Armed: All Events, Except Missing",
+        "batchSeconds": -1,
+        "rules": [{"events": SMTP_ALL_EVENTS_EXCEPT_MISSING, "when": "ANY"}],
+    },
+]

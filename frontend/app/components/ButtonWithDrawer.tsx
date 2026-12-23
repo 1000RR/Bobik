@@ -1,10 +1,26 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 /* eslint-disable no-unused-vars */
 "use client";
-import React, {useState} from "react";
+import React, {useEffect, useLayoutEffect, useRef, useState} from "react";
 import styled, {css} from "styled-components";
 
 const drawerDisplay = 'flex';
+const PRESS_END_DELAY_MS = 300; //the click arrives shortly after the press ends
+
+const readRememberedOpen = (key: string): boolean | null => {
+	try {
+		const value = window.localStorage.getItem(`drawer-open:${key}`);
+		return value === null ? null : value === 'true';
+	} catch {
+		return null; //storage is blocked
+	}
+};
+
+const rememberOpen = (key: string, isOpen: boolean) => {
+	try {
+		window.localStorage.setItem(`drawer-open:${key}`, String(isOpen));
+	} catch {} //storage is blocked
+};
 
 const ButtonSizeStyle = css`
 	width: calc(100% - 20px);
@@ -55,8 +71,17 @@ const DrawerSpacing = css`
 	padding: 10px;
 `;
 
+//for a drawer that holds other drawers: they bring all their own spacing except below the last one
+const NestedDrawersSpacing = css`
+	padding-bottom: 10px;
+
+	& > :last-child {
+		margin-bottom: 0;
+	}
+`;
+
 const Drawer = styled.div<{
-	disableinternalspacing?: boolean
+	$disableinternalspacing?: boolean
 }>`
 	width: calc(100% - 20px);
 	background-color: rgba(55, 55, 55, .4);
@@ -69,7 +94,7 @@ const Drawer = styled.div<{
 	overflow-x: hidden;
 	height: auto;
 	
-	${({ disableinternalspacing }) => !disableinternalspacing && DrawerSpacing}
+	${({ $disableinternalspacing }) => $disableinternalspacing ? NestedDrawersSpacing : DrawerSpacing}
 `;
 
 const ShrinkContainingDiv = styled.div.withConfig({
@@ -94,22 +119,61 @@ const ButtonWithDrawer: React.FC<{
 	containsScrollable?: boolean,
 	disableinternalspacing?: boolean,
 	isOpen?: boolean,
-	keepChildrenInDomOnClose?: boolean
-}> = ({ flexDirection, className, children, buttonText, justifyContent, containsScrollable, disableinternalspacing = false, isOpen = false, keepChildrenInDomOnClose=false}) => {
+	keepChildrenInDomOnClose?: boolean,
+	/** Render the children, still hidden, as soon as the closed drawer's button is pressed */
+	startOnPress?: boolean,
+	/** Keep the open/closed state in this browser under this name. isOpen is then only the first-time default */
+	rememberAs?: string
+}> = ({ flexDirection, className, children, buttonText, justifyContent, containsScrollable, disableinternalspacing = false, isOpen = false, keepChildrenInDomOnClose=false, startOnPress=false, rememberAs}) => {
 	
-	const [isCollapsed, setIsCollapsed] = useState(!isOpen);
+	//a remembered drawer stays closed until its state is read, so that its children don't start and stop
+	const [isCollapsed, setIsCollapsed] = useState(rememberAs ? true : !isOpen);
+	const [isPressed, setIsPressed] = useState(false);
+	const pressEndTimerRef = useRef<number | undefined>(undefined);
+
+	useLayoutEffect(() => {
+		if (rememberAs) {
+			setIsCollapsed(!(readRememberedOpen(rememberAs) ?? isOpen));
+		}
+	}, [rememberAs, isOpen]);
+
+	useEffect(() => () => window.clearTimeout(pressEndTimerRef.current), []);
+
+	const handlePressStart = () => {
+		window.clearTimeout(pressEndTimerRef.current);
+		setIsPressed(isCollapsed);
+	};
+	const handlePressEnd = () => {
+		window.clearTimeout(pressEndTimerRef.current);
+		pressEndTimerRef.current = window.setTimeout(() => setIsPressed(false), PRESS_END_DELAY_MS);
+	};
+	const handlePressCancel = () => { //the press turned into a scroll
+		window.clearTimeout(pressEndTimerRef.current);
+		setIsPressed(false);
+	};
+	const pressHandlers = startOnPress ? {
+		onPointerDown: handlePressStart,
+		onPointerUp: handlePressEnd,
+		onPointerLeave: handlePressEnd,
+		onPointerCancel: handlePressCancel
+	} : {};
+
 	const handler:React.MouseEventHandler<HTMLButtonElement> = function(event) {
 		event.currentTarget.blur();
+		setIsPressed(false);
 		setIsCollapsed(!isCollapsed);
+		if (rememberAs) {
+			rememberOpen(rememberAs, isCollapsed);
+		}
 	};
 
 	return (
 	<>
-		<CompositeStyledButton className={`drawer-button ${className ? className : ''} ${isCollapsed ? '' : 'button-enabled'}`} onClick={handler}>
+		<CompositeStyledButton className={`drawer-button ${className ? className : ''} ${isCollapsed ? '' : 'button-enabled'}`} onClick={handler} {...pressHandlers}>
 			{buttonText}
 		</CompositeStyledButton>
-		<Drawer style={{flexDirection: flexDirection, display: isCollapsed ? 'none' : 'flex', justifyContent: justifyContent, maxHeight: containsScrollable ? 'calc(100vh - 150px)': '' }} disableinternalspacing={disableinternalspacing}>
-			{!keepChildrenInDomOnClose ? (!isCollapsed && children) : (<ShrinkContainingDiv iscollapsed={isCollapsed}>{children}</ShrinkContainingDiv>)}
+		<Drawer style={{flexDirection: flexDirection, display: isCollapsed ? 'none' : 'flex', justifyContent: justifyContent, maxHeight: containsScrollable ? 'calc(100vh - 150px)': '' }} $disableinternalspacing={disableinternalspacing}>
+			{!keepChildrenInDomOnClose ? ((!isCollapsed || isPressed) && children) : (<ShrinkContainingDiv iscollapsed={isCollapsed}>{children}</ShrinkContainingDiv>)}
 		</Drawer>
 	</>
 	);

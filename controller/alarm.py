@@ -34,6 +34,7 @@ currentlyTriggeredDevices = {}  # map of {string hex id:int alarmTimeSec}
 currentlyMissingDevices = []
 everMissingDevices = {}
 soundPlugin = None
+smtpNotifier = None
 lastSentMessageTimeMsec = 0
 lastAlarmTime = 0
 armSetTimeSec = 0  # movement detection devices tend to send an alarm signal shortly after being powered on. This is used to ignore such signals if they occur within a few seconds of arming.
@@ -89,6 +90,23 @@ def loadSoundPlugin():
 def emitSoundEvent(eventType, payload=None):
     if soundPlugin:
         soundPlugin.handle_event(eventType, payload)
+
+
+def loadSmtpNotifier():
+    try:
+        pluginModule = importlib.import_module("plugins.smtp.plugin")
+        notifier = pluginModule.SmtpNotifier(
+            SMTP_PROFILES,
+            os.path.join(getThisDirAddress(), "smtp-config.json"),
+            os.path.join(getThisDirAddress(), "smtp-state.json"),
+        )
+        for profile in alarmProfiles:  # log mistakes now rather than when switching
+            if profile.get("smtpProfileId") is not None:
+                notifier.is_known_profile_id(profile["smtpProfileId"], f"alarm profile {profile['name']!r}")
+        return notifier
+    except Exception as error:  # a mail problem must never stop the alarm
+        print(f"SMTP: could not load, email disabled: {error!r}")
+        return None
 
 
 with open(getThisDirAddress() + "/alarmProfiles.json", "r") as file:
@@ -177,6 +195,7 @@ def setCurrentAlarmProfile(
         currentAlarmProfile = profileNumber
         currentlyTriggeredDevices = {}
         stopAlarm(trigger = "alarm profile changed to " + str(profileNumber) + " via " + requestMethod)
+        applySmtpProfileOfAlarmProfile(alarmProfiles[profileNumber])
 
         setDevicesPower()
         print(
@@ -204,9 +223,20 @@ def setCurrentAlarmProfile(
         )
 
 
+# without an smtpProfileId, the email profile stays as it is
+def applySmtpProfileOfAlarmProfile(profile):
+    if smtpNotifier and profile.get("smtpProfileId") is not None:
+        smtpNotifier.select_profile_id(profile["smtpProfileId"], f"alarm profile {profile['name']!r}")
+
+
 def addEvent(event):
     global pastEvents
     pastEvents.append(event);
+    if smtpNotifier:
+        # ARMED is logged just before the state flips, FINISHED ALARM possibly just after it
+        smtpNotifier.log_event(
+            event, armed or event["event"] in ("ARMED", "FINISHED ALARM")
+        )
 
 
 def getArmedStatus():
@@ -749,6 +779,7 @@ def handleMessage(msg):
 
 #missingDevicesThatTriggerAlarm is optional and additive - if not present, no missing devices trigger the alarm
 #sensorsThatTriggerAlarm is optional - if not present, all devices trigger the alarm
+#smtpProfileId is optional - "id" of the profile in SMTP_PROFILES to switch emails to when this profile is set. If not present, emails stay as they are
 def generateProfilesJsonString():
     profilesJSON = ""
     for profile in alarmProfiles:
@@ -781,6 +812,8 @@ def generateStatusJsonString():
         "quickSetAlarmProfiles": quickSetAlarmProfiles,
         "profileDefinition": alarmProfiles[currentAlarmProfile],
     }
+    if smtpNotifier:
+        outgoingMessageDict.update(smtpNotifier.status())
     return json.dumps(outgoingMessageDict)
 
 
@@ -814,6 +847,7 @@ def stopAlarm(trigger = "unspecified"):
 
 def run(webserver_message_queue):
     global soundPlugin
+    global smtpNotifier
     global currentlyTriggeredDevices
     global everTriggeredWithinAlarmCycle
     global prev_pastEvents
@@ -834,6 +868,7 @@ def run(webserver_message_queue):
     global alwaysKeepOnSet  # TODO: LEGACY - for unpowered devices that listen to on/off commands. In new iteration, only powered devices should listen to this.
 
     soundPlugin = loadSoundPlugin()
+    smtpNotifier = loadSmtpNotifier()
     resetMemberDevices()
 
     atexit.register(exitSteps)
@@ -871,6 +906,11 @@ def run(webserver_message_queue):
                     message["request"].split("SET-ALARM-PROFILE-", 1)[1]
                 )
                 setCurrentAlarmProfile(profileNumber, f"WEB API {message['ip']}")
+            elif message["request"].startswith("SET-SMTP-PROFILE-"):
+                if smtpNotifier:
+                    smtpNotifier.select_profile(
+                        message["request"].split("SET-SMTP-PROFILE-", 1)[1]
+                    )
             elif message["request"] == "GET-ALARM-PROFILES":
                 prev_pastEvents = generateProfilesJsonString()
                 message["responseQueue"].put(

@@ -42,6 +42,10 @@ export type StatusResponse = {
     memberDevices: string[];
     memberDevicesReadable: string[];
     quickSetAlarmProfiles: number[];
+    smtpProfile?: string; //smtp fields are absent if the email plugin failed to load
+    smtpProfiles?: string[];
+    smtpBatchSeconds?: number; //of the selected profile
+    smtpError?: string | null;
 }
 
 export interface AppState {

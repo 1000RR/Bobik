@@ -6,9 +6,11 @@ import IndicatorPanel from "@components/IndicatorPanel";
 import ButtonWithDrawer from "@components/ButtonWithDrawer";
 import GarageDoorButton from "@/app/components/GarageDoorButton";
 import ArmButtonList, { ArmButtonMode } from "@components/ArmButtonList";
+import SmtpProfileList from "@components/SmtpProfileList";
 import SpecialFunctions from "@components/SpecialFunctions";
 import TopPanelSpacer from "@components/TopPanelSpacer";
 import SecurityVideos from "@components/SecurityVideos";
+import { useForgivingTaps } from "@components/useForgivingTaps";
 import Button from "@components/Button";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
@@ -23,6 +25,7 @@ const AppView: React.FC = () => {
     const appState: AppState = useSelector((state: AppStateSlice) => state.appState); //appState is the name of the slice
     const dispatch = useDispatch();
     const notifRef = useRef<NotificationController>(null);
+    useForgivingTaps();
 
     const [anySensorTriggered, setAnySensorTriggered] = useState<string | false>(false);
 
@@ -156,6 +159,7 @@ const AppView: React.FC = () => {
                         <ButtonWithDrawer flexDirection="column" justifyContent="flex-start" buttonText="Advanced" disableinternalspacing={true}>
                             <ButtonWithDrawer flexDirection="column" buttonText="Special Functions"><SpecialFunctions></SpecialFunctions></ButtonWithDrawer>
                             <ButtonWithDrawer flexDirection="column" buttonText="Extended Alarm Profiles List"><ArmButtonList buttonMode={ArmButtonMode.SWITCH_AND_ENABLE}></ArmButtonList></ButtonWithDrawer>
+                            <ButtonWithDrawer flexDirection="column" buttonText="Email Alerts"><SmtpProfileList></SmtpProfileList></ButtonWithDrawer>
                             <ButtonWithDrawer flexDirection="column" justifyContent="flex-start" buttonText="Status" containsScrollable>
                                 <div style={{display: "flex", gap: 10}}>
                                     <Button onClick={() => {scrollToBottom("statusContainer")}} className="scrollToBottomBtn scroll-btn">Bottom</Button>
@@ -181,7 +185,8 @@ const AppView: React.FC = () => {
                         </ButtonWithDrawer>
                     </> : <></>}
                     {!serviceAvailable ? ((appState.isError && !appState.isConnected) ? unavailableContent : loadingContent) : <></>}
-                    <ButtonWithDrawer flexDirection="row" buttonText="Security Video Stream" isOpen={true}><SecurityVideos></SecurityVideos></ButtonWithDrawer>
+                    {/* starts closed on the loading and unavailable screens, and opening it there isn't remembered; the key makes it start over when the screen changes */}
+                    <ButtonWithDrawer key={serviceAvailable ? "video" : "video-no-service"} flexDirection="row" buttonText="Security Video Stream" isOpen={serviceAvailable} startOnPress={true} rememberAs={serviceAvailable ? "security-video" : undefined}><SecurityVideos></SecurityVideos></ButtonWithDrawer>
                     <BuildId></BuildId>
                 </div>
 

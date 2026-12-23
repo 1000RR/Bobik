@@ -97,6 +97,12 @@ export const emitChangeProfileEvent = (profileId: number) => {
 	}
 };
 
+export const emitChangeSmtpProfileEvent = (profileName: string) => {
+	if (comAPI) {
+		comAPI.emitEvent('setSmtpProfile', {message: profileName});
+	}
+};
+
 export const emitDisarmEvent = () => {
 	if (comAPI) {
 		if (lastClickTime > Date.now() - timeout) return; //don't allow clicks that are frequent

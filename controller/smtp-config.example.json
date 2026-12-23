@@ -1,0 +1,13 @@
+{
+    "method": "smtp",
+    "host": "smtp.example.com",
+    "port": 587,
+    "security": "starttls",
+    "username": "bobik@example.com",
+    "password": "app-password-here",
+    "from": "bobik@example.com",
+    "to": ["you@example.com", "someone-else@example.com"],
+    "cc": [],
+    "bcc": [],
+    "batchSeconds": 5
+}

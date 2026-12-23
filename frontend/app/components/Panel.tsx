@@ -41,10 +41,10 @@ const PanelBackgroundColorStyle = css`
     background-color: rgba(60,60,60, .5);
 `;
 
-const CompositeStyledPanel = styled.div<{hidebackground?: boolean}>`
+const CompositeStyledPanel = styled.div<{$hidebackground?: boolean}>`
     ${PanelSizeStyle}
     ${PanelLayoutStyle}
-    ${({ hidebackground }) => hidebackground ? '' : PanelBackgroundColorStyle}
+    ${({ $hidebackground }) => $hidebackground ? '' : PanelBackgroundColorStyle}
     ${PanelBorderStyle}
 `;
 
@@ -63,11 +63,12 @@ const Panel: React.FC<{
     position?: CSSPosition,
     width?: string,
     height?: string,
-    minHeight?: string
-}> = ({ className, children, flexDirection, gap, rowGap, alignItems, margin, padding, hidebackground, justifyContent, zIndex, position, width, height, minHeight }) => {
+    minHeight?: string,
+    onClick?: React.MouseEventHandler<HTMLDivElement>
+}> = ({ className, children, flexDirection, gap, rowGap, alignItems, margin, padding, hidebackground, justifyContent, zIndex, position, width, height, minHeight, onClick }) => {
     
     return (
-        <CompositeStyledPanel hidebackground={hidebackground} className={className} style={{flexDirection:flexDirection, gap:gap, rowGap: rowGap, alignItems: alignItems, margin: margin, padding: padding, justifyContent: justifyContent, zIndex: zIndex, position: position, width: width, height: height, minHeight: minHeight}}>
+        <CompositeStyledPanel $hidebackground={hidebackground} className={className} onClick={onClick} style={{flexDirection:flexDirection, gap:gap, rowGap: rowGap, alignItems: alignItems, margin: margin, padding: padding, justifyContent: justifyContent, zIndex: zIndex, position: position, width: width, height: height, minHeight: minHeight}}>
            {children}
         </CompositeStyledPanel>
     );
