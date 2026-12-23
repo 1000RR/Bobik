@@ -9,7 +9,6 @@ import importlib
 import os
 #import debugpy
 from alarmconstants import *
-from email.mime.text import MIMEText
 
 # DEBUGGER debugpy
 # debugpy.listen(("0.0.0.0", 5678))
@@ -281,7 +280,7 @@ def getMemberDeviceDictEntry(
         "deviceType": deviceType,
         "lastSeen": lastSeen,
         "lastSeenReadable": lastSeenReadable,
-        "friendlyName": lastArmedTimeSec,
+        "friendlyName": friendlyName,
         "lastArmedTimeSec": lastArmedTimeSec,
     }
 

@@ -41,11 +41,12 @@ DEVICE_DICTIONARY = {
 }
 
 ###################### ADDRESSES ######################
-#0x00 - broadcast
-#0xFF - code for home base's arduino "base station". Messages addressed to this device are not forwarded by arduino to CANBUS.
+#0x00 - broadcast address
+#0x14 - home base
+#0xFF - home base's arduino "base station". Messages addressed to this device are not forwarded by arduino to CANBUS.
+
 #0x80 - garage, commercial type (high emmissions, long range)
 #0x75 - inside, consumer type (short range)
-#0x14 - home base
 #0x10 - fire alarm bell
 #0x15 - siren alarm
 #0x99 - indoor siren with led

@@ -1,0 +1,5 @@
+{
+    "bindHost": "0.0.0.0",
+    "port": 8080,
+    "internalRequestIp": "0.0.0.0"
+}
