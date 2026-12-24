@@ -1,0 +1,3 @@
+# the only file that the image needs. Code, settings and secrets are mounted, see ../docker-compose.yaml
+*
+!requirements.txt

@@ -72,12 +72,15 @@ const DrawerSpacing = css`
 `;
 
 //for a drawer that holds other drawers: they bring all their own spacing except below the last one
-const NestedDrawersSpacing = css`
-	padding-bottom: 10px;
-
+const NoGapBelowLast = css`
 	& > :last-child {
 		margin-bottom: 0;
 	}
+`;
+
+const NestedDrawersSpacing = css`
+	padding-bottom: 10px;
+	${NoGapBelowLast}
 `;
 
 const Drawer = styled.div<{
@@ -99,7 +102,7 @@ const Drawer = styled.div<{
 
 const ShrinkContainingDiv = styled.div.withConfig({
   shouldForwardProp: (prop) => prop !== "iscollapsed",
-})<{ iscollapsed: boolean }>`
+})<{ iscollapsed: boolean, $holdsdrawers: boolean }>`
 	display: flex;
 	flex-direction: column;
 	justify-content: center;
@@ -107,6 +110,7 @@ const ShrinkContainingDiv = styled.div.withConfig({
 	height: ${({iscollapsed}) => iscollapsed ? '0px' : 'auto'};
 	overflow: hidden;
 	width: 100%;
+	${({ $holdsdrawers }) => $holdsdrawers && NoGapBelowLast}
 `;
 
 const ButtonWithDrawer: React.FC<{
@@ -173,7 +177,7 @@ const ButtonWithDrawer: React.FC<{
 			{buttonText}
 		</CompositeStyledButton>
 		<Drawer style={{flexDirection: flexDirection, display: isCollapsed ? 'none' : 'flex', justifyContent: justifyContent, maxHeight: containsScrollable ? 'calc(100vh - 150px)': '' }} $disableinternalspacing={disableinternalspacing}>
-			{!keepChildrenInDomOnClose ? ((!isCollapsed || isPressed) && children) : (<ShrinkContainingDiv iscollapsed={isCollapsed}>{children}</ShrinkContainingDiv>)}
+			{!keepChildrenInDomOnClose ? ((!isCollapsed || isPressed) && children) : (<ShrinkContainingDiv iscollapsed={isCollapsed} $holdsdrawers={disableinternalspacing}>{children}</ShrinkContainingDiv>)}
 		</Drawer>
 	</>
 	);

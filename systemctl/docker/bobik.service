@@ -1,0 +1,24 @@
+# The alarm server in Docker. nginx.service, next to this file, has the web page.
+# Install on the Pi as /etc/systemd/system/bobik.service
+
+[Unit]
+Description=Bobik Raspberry Pi Alarm [containerized]
+Requires=docker.service
+After=docker.service sound.target
+Wants=sound.target
+
+[Service]
+# the script starts the container and exits; the service then counts as running until it is stopped
+Type=oneshot
+RemainAfterExit=yes
+User=uzun
+Group=uzun
+ExecStart=/home/uzun/scripts/startbobik.sh server
+ExecStop=/home/uzun/scripts/startbobik.sh --down server
+Restart=on-failure
+RestartSec=10
+StandardOutput=append:/var/log/raspialarm.log
+StandardError=append:/var/log/raspialarm.error.log
+
+[Install]
+WantedBy=multi-user.target

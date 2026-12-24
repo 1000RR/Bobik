@@ -16,7 +16,7 @@ let socket: Socket | null = null;
 
 const api: ComWorkerAPI = {
 	setupWebSockets(eventNames, handlerFunction, errorHandlerFunction, connectHandlerFunction): void {
-		socket = io(Config.API_URL);
+		socket = io(Config.API_URL || self.origin);
 
 		socket.on('connect', function() {
 			console.warn('Connected to server');

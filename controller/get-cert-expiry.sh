@@ -1,7 +1,9 @@
 #!/bin/bash
+# usage: get-cert-expiry.sh [certificate file]
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CERT="${1:-$SCRIPT_DIR/bobik-cert.pem}"
 
-DATE=`openssl x509 -in $SCRIPT_DIR/bobik-cert.pem -noout -dates | grep notAfter | awk '{sub(/^notAfter=/, ""); print}'`
+DATE=`openssl x509 -in "$CERT" -noout -dates | grep notAfter | awk '{sub(/^notAfter=/, ""); print}'`
 
 OS=$(uname)
 

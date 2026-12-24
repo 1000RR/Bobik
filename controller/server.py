@@ -2,22 +2,32 @@ import asyncio
 import json
 import os
 from queue import Empty, Queue
+import signal
 import subprocess
+import sys
 import threading
+import time
+import traceback
 from uuid import uuid4
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
+import serial
 import socketio
 import uvicorn
 
 import alarm
+from paths import THIS_DIR, config_path
 
 
-thisDir = os.path.dirname(os.path.abspath(__file__))
-serverKeysDir = os.path.join(thisDir, "server-keys")
+serverKeysDir = os.path.join(THIS_DIR, "server-keys")
+CERT_FILE = os.environ.get("BOBIK_CERT_FILE") or os.path.join(serverKeysDir, "bobik-cert.pem")
+
+# Set when nginx is the only one that can reach this server: it does the TLS and the checking of
+# client certificates, and passes on the address of the client.
+BEHIND_PROXY = os.environ.get("BOBIK_BEHIND_PROXY") == "1"
 
 CERT_EXPIRY_DATE = subprocess.run(
-    [os.path.join(serverKeysDir, "get-cert-expiry.sh")],
+    [os.path.join(THIS_DIR, "get-cert-expiry.sh"), CERT_FILE],
     stdout=subprocess.PIPE,
     stderr=subprocess.PIPE,
     text=True,
@@ -25,10 +35,12 @@ CERT_EXPIRY_DATE = subprocess.run(
 
 print("SSL CERT EXPIRY DATE: " + CERT_EXPIRY_DATE)
 
-with open(os.path.join(thisDir, "CORSconfig.json"), "r") as file:
+with open(config_path("CORSconfig.json"), "r") as file:
     CORS = json.loads(file.read())
+# the addresses from deploy.conf
+CORS += os.environ.get("BOBIK_ORIGINS", "").split()
 
-with open(os.path.join(thisDir, "serverConfig.json"), "r") as file:
+with open(config_path("serverConfig.json"), "r") as file:
     serverConfig = json.loads(file.read())
 
 SERVER_BIND_HOST = serverConfig["bindHost"]
@@ -51,7 +63,12 @@ state_task = None
 
 
 @app.get("/status")
-async def get_status():
+async def get_status(response: Response):
+    try:
+        await requestAlarmResponse("ALARM-STATUS", INTERNAL_REQUEST_IP)
+    except TimeoutError:
+        response.status_code = 503
+        return {"status": "alarm not responding"}
     return {"status": "ok"}
 
 
@@ -69,7 +86,11 @@ def generateUUID():
 
 
 def getClientIp(environ):
-    return environ.get("REMOTE_ADDR", "unknown")
+    if BEHIND_PROXY and environ.get("HTTP_X_FORWARDED_FOR"):
+        # the last one was added by nginx, any before it came from the client and can be made up
+        return environ["HTTP_X_FORWARDED_FOR"].split(",")[-1].strip()
+    client = environ.get("asgi.scope", {}).get("client")  # REMOTE_ADDR is always 127.0.0.1
+    return client[0] if client else "unknown"
 
 
 def enqueueAlarmRequest(request, ip, responseQueue=None):
@@ -246,20 +267,41 @@ async def sendStateConditionally(last_status_str, last_past_events_str, ip):
     return statusResponse, pastEventsResponse
 
 
+def runAlarm():
+    """Starts the whole program anew if the alarm fails, e.g. as the USB adapter was unplugged."""
+    try:
+        alarm.run(webserver_message_queue)
+    except BaseException:
+        traceback.print_exc()
+    print(">>>>THE ALARM STOPPED. RESTARTING ONCE THE SERIAL PORT WORKS", flush=True)
+    alarm.ser.close()
+    while True:
+        time.sleep(5)
+        try:
+            serial.Serial(alarm.SERIAL_PORT).close()
+            break
+        except (OSError, serial.SerialException):
+            pass
+    os.execv(sys.executable, [sys.executable] + sys.argv)
+
+
 def main():
     print("Python API Server started")
-    alarm_thread = threading.Thread(
-        target=alarm.run,
-        args=(webserver_message_queue,),
-        daemon=True,
-    )
+    # uvicorn raises the signal again after shutting down: exit normally then, so that exitSteps run
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    alarm_thread = threading.Thread(target=runAlarm, daemon=True)
     alarm_thread.start()
+    tls = {} if BEHIND_PROXY else {
+        "ssl_certfile": CERT_FILE,
+        "ssl_keyfile": os.path.join(serverKeysDir, "bobik-key.pem"),
+    }
     uvicorn.run(
         asgi_app,
         host=SERVER_BIND_HOST,
         port=SERVER_PORT,
-        ssl_certfile=os.path.join(serverKeysDir, "bobik-cert.pem"),
-        ssl_keyfile=os.path.join(serverKeysDir, "bobik-key.pem"),
+        proxy_headers=False,  # see getClientIp
+        timeout_graceful_shutdown=3,
+        **tls,
     )
 
 

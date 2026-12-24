@@ -7,10 +7,10 @@ const urlsToCache = [
   '/icon512.png',
   '/icon180.png',
   '/favicon.ico',
-  '/assets/attackdog.jpg',
-  '/assets/dogread.jpg',
-  '/assets/dogsleep.jpg',
-  '/assets/dogue.jpg',
+  '/assets/attackdog-face.jpg',
+  '/assets/dogread-face.jpg',
+  '/assets/dogsleep-face.jpg',
+  '/assets/dogue-face.jpg',
   '/assets/garage_closed.png',
   '/assets/garage_open.png',
   '/assets/required.svg'
@@ -41,9 +41,10 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // 1) Streams: never touch caches; go straight to network.
+  // 1) Streams and live data: never touch caches; go straight to network.
   if (
     url.pathname === '/video/' ||
+    url.pathname.startsWith('/socket.io/') ||
     request.headers.get('accept')?.includes('multipart/x-mixed-replace') ||
     (request.destination === 'image' && url.pathname.startsWith('/video/'))
   ) {

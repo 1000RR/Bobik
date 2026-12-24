@@ -235,8 +235,8 @@ const AlarmsPanel: React.FC<{
         <div className={"no_select"} style={{zIndex: 1, position: "absolute", top: 0, left: 5}}>{`${deviceList.length} alarms`}</div>
         <div className={"no_select"} style={{zIndex: 1, position: "absolute", top: 0, right: 5}}>{Number.isInteger(myAlarmProfile?.alarmTimeLengthSec) ? (myAlarmProfile?.alarmTimeLengthSec > 0 ? `Alarms occur for ${myAlarmProfile?.alarmTimeLengthSec} sec` : 'alarms will sound while triggered') : ''}</div>
         {deviceList.map((alarmElement, index) => (
-            <div key={index} id={alarmElement.id} className={(alarmElement.triggered ? " invertTransitions " : "") + " thin_round_border status_icon_container_layout lower_opacity icon lowlight_gray" + (alarmElement.enabled ? " highlight_green " : "") + (alarmElement.missing ? " highlight_red " : "") + " noselect"} >
-                 {alarmElement.name}
+            <div key={index} id={alarmElement.id} className={(alarmElement.triggered ? " invertTransitions " : "") + " thin_round_border status_icon_container_layout lower_opacity icon alarm-icon lowlight_gray" + (alarmElement.enabled ? " highlight_green " : "") + (alarmElement.missing ? " highlight_red " : "") + " noselect"} >
+                 <div className={`alarm-icon-name ${alarmElement.name.split(" ").length > 3 ? "long" : ""}`}>{alarmElement.name}</div>
                  <RequiredIcon required={!!myAlarmProfile?.missingDevicesThatTriggerAlarm?.includes(alarmElement.id)}/>
 	         <DeviceId MyId={alarmElement.id}/>
 	    </div>

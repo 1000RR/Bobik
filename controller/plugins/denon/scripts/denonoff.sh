@@ -1,7 +1,7 @@
 #!/bin/bash
 THISDIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 source $THISDIR/denonaddress.bash
-curl --connect-timeout .5 "http://$DENONADDRESS/MainZone/index.put.asp" \
+curl --connect-timeout 0.5 "http://$DENONADDRESS/MainZone/index.put.asp" \
   -H "Accept: */*" \
   -H "Accept-Language: en-US,en" \
   -H "Connection: keep-alive" \

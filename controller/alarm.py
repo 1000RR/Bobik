@@ -7,8 +7,11 @@ import atexit
 import json
 import importlib
 import os
+import re
 #import debugpy
+import alarmstate
 from alarmconstants import *
+from paths import config_path, state_path
 
 # DEBUGGER debugpy
 # debugpy.listen(("0.0.0.0", 5678))
@@ -59,15 +62,17 @@ alwaysKeepOnSet = {
     "0x40",
     "0x50",
 }  # set of devices to always keep powered on (active). This should be limited to non-emitting sensors. #TODO: removing this logic inhibited the intended operation of the garage door sensor when disarmed. It makes sense to always have non-relay devices transmitting and not respond to base power commands, with base filtering the.
+ALARM_STATE_PATH = state_path(alarmstate.FILE_NAME)
+saveMemberDevicesEverySec = 5  # new devices are saved together, as writing to an SD card is slow
+memberDevicesNeedToBeSaved = False
+lastSavedAlarmStateSec = 0
+alarmStateNeedsToBeRestored = True
+alarmStateSaveFailed = False
 quickSetAlarmProfiles = []  # quick set alarm profile buttons in UI (subset of all profiles, indexed by respective array index, loaded from alarmProfiles.json)
 
 #TODO: decouple DENON code into a generic audio output module: power commands, cur channel remembering, channel switching, channel return prior to off, volume command with memory, play command, output device auto-selection...
 #TODO: server: websocket disconnect handling - there are corner cases intermittently noticeable from old ipad, in the absence of a speedy connection, but not with wifi off (perhaps ipad doesn't inform browser when wifi is off)
 #TODO: refactor alwaysKeepOnSet - these should be defined in alarmProfiles, which will be more aptly named as systemConfiguration. On startup, this should be parsed and validated. alwaysKeepOnSet are devices (by deviceType) that are non-relay gated, i.e. always receiving an input on a hardware level (not harmful mmWave emitters in a PIR housing).
-
-def getThisDirAddress():
-    return os.path.dirname(__file__)
-
 
 def getSoundPath(soundFileName):
     return SOUNDS_DIR_PREFIX + soundFileName if soundFileName else soundFileName
@@ -97,8 +102,8 @@ def loadSmtpNotifier():
         pluginModule = importlib.import_module("plugins.smtp.plugin")
         notifier = pluginModule.SmtpNotifier(
             SMTP_PROFILES,
-            os.path.join(getThisDirAddress(), "smtp-config.json"),
-            os.path.join(getThisDirAddress(), "smtp-state.json"),
+            config_path("smtp-config.json"),
+            state_path("smtp-state.json"),
         )
         for profile in alarmProfiles:  # log mistakes now rather than when switching
             if profile.get("smtpProfileId") is not None:
@@ -109,7 +114,7 @@ def loadSmtpNotifier():
         return None
 
 
-with open(getThisDirAddress() + "/alarmProfiles.json", "r") as file:
+with open(config_path("alarmProfiles.json"), "r") as file:
     tempAlarmProfiles = json.loads(file.read())
     alarmProfiles = tempAlarmProfiles["profiles"]
     quickSetAlarmProfiles = tempAlarmProfiles["quickSetAlarmProfiles"]
@@ -123,9 +128,10 @@ with open(getThisDirAddress() + "/alarmProfiles.json", "r") as file:
 # name of ARDUINO tty device
 # on mac: /dev/tty.usbserial-10
 # on linux: /dev/ttyUSB0
+SERIAL_PORT = os.environ.get("BOBIK_SERIAL_PORT") or "/dev/ttyUSB0"
 
 ser = serial.Serial(
-    "/dev/ttyUSB0",
+    SERIAL_PORT,
     baudrate=115200,
     parity=serial.PARITY_NONE,
     stopbits=serial.STOPBITS_ONE,
@@ -196,6 +202,7 @@ def setCurrentAlarmProfile(
         currentlyTriggeredDevices = {}
         stopAlarm(trigger = "alarm profile changed to " + str(profileNumber) + " via " + requestMethod)
         applySmtpProfileOfAlarmProfile(alarmProfiles[profileNumber])
+        saveAlarmState()
 
         setDevicesPower()
         print(
@@ -235,8 +242,37 @@ def addEvent(event):
     if smtpNotifier:
         # ARMED is logged just before the state flips, FINISHED ALARM possibly just after it
         smtpNotifier.log_event(
-            event, armed or event["event"] in ("ARMED", "FINISHED ALARM")
+            describeForEmail(event), armed or event["event"] in ("ARMED", "FINISHED ALARM")
         )
+
+
+# a copy, as the event log shows events as they are
+def describeForEmail(event):
+    device = addDeviceNames(event["trigger"])
+    email = {**event, "trigger": device}
+    if event["event"] == "SENSOR TRIGGERED WITH ALARM":
+        email["urgent"] = True
+        email["subject"] = f"ALARM {device}"
+        email["text"] = f"ALARM: {device} triggered at {event['time']}"
+    elif event["event"] == "SENSOR TRIGGERED WITH NO ALARM":
+        email["subject"] = f"TRIGGER {device}"
+        email["text"] = f"TRIGGER: {device} triggered at {event['time']}"
+    elif event["event"] == "NEW MISSING DEVICE, ALARM":
+        device = device.removeprefix("missing ")
+        email["urgent"] = True
+        email["subject"] = f"ALARM {device} missing"
+        email["text"] = f"ALARM: {device} missing at {event['time']}"
+    return email
+
+
+# "0x80" becomes "GARAGE MOVEMENT 0x80". Unlisted addresses and other text stay as they are
+def addDeviceNames(text):
+    def addName(match):
+        address = match.group()
+        parts = DEVICE_DICTIONARY.get(address, "").split("|")  # type | name | address
+        return f"{parts[1].strip()} {address}" if len(parts) > 1 else address
+
+    return re.sub(r"\b0x[0-9a-f]+\b", addName, str(text))
 
 
 def getArmedStatus():
@@ -252,6 +288,7 @@ def toggleArmed(now, strActionOrigin):
     global missingDevicesInCurrentArmCycle
     global currentlyTriggeredDevices
     global armSetTimeSec
+    global memberDevicesNeedToBeSaved
 
     lastArmedTogglePressed = now
     if armed == True:
@@ -284,6 +321,8 @@ def toggleArmed(now, strActionOrigin):
         armSetTimeSec = now + 5 #overshoots first so that any new messages being handled are not considered within the arm timeout period
         stopAlarm(trigger = "Arming via " + strActionOrigin) # reset alarmed state
 
+    saveAlarmState()  # before the slow part below, in case power is lost during it
+
     # turn on or off devices depending on armed state
     setDevicesPower()
     if (armed): #this is intentionally done after setting all the devices' power state, so that an alarm is considered on only after all power messages are sent
@@ -291,6 +330,92 @@ def toggleArmed(now, strActionOrigin):
     sendArmedLedSignal()
     print("Clearing member devices list")
     resetMemberDevices()  # reset all members on the bus when turning on/off
+    memberDevicesNeedToBeSaved = True
+
+
+def saveAlarmState():
+    global memberDevicesNeedToBeSaved
+    global lastSavedAlarmStateSec
+    global alarmStateSaveFailed
+
+    if alarmStateNeedsToBeRestored:
+        return  # don't overwrite what is yet to be restored
+    memberDevicesNeedToBeSaved = False
+    lastSavedAlarmStateSec = getTimeSec()
+    try:
+        alarmstate.save(
+            ALARM_STATE_PATH,
+            armed,
+            currentAlarmProfile,
+            getProfileName(currentAlarmProfile),
+            {id: device["deviceType"] for id, device in memberDevices.items()},
+        )
+        alarmStateSaveFailed = False
+    except OSError as error:  # must never stop the alarm
+        print(f">>>>COULD NOT SAVE ALARM STATE: {error}")
+        if not alarmStateSaveFailed:
+            addEvent(
+                {
+                    "event": "COULD NOT SAVE ARMED STATE",
+                    "time": getReadableTime(),
+                    "trigger": "it will not survive a restart",
+                }
+            )
+        alarmStateSaveFailed = True
+
+
+# Done once after startup. The email profile is not touched, as the smtp plugin restores its own.
+def restoreAlarmState():
+    global alarmStateNeedsToBeRestored
+    global currentAlarmProfile
+
+    if not alarmStateNeedsToBeRestored:
+        return
+    alarmStateNeedsToBeRestored = False
+
+    try:
+        state = alarmstate.load(ALARM_STATE_PATH)
+    except (OSError, ValueError) as error:
+        print(f">>>>COULD NOT RESTORE ALARM STATE, STAYING DISARMED: {error}")
+        addEvent(
+            {
+                "event": "COULD NOT RESTORE ARMED STATE",
+                "time": getReadableTime(),
+                "trigger": "saved state is unreadable",
+            }
+        )
+        saveAlarmState()
+        return
+    if state is None:
+        print("NO SAVED ALARM STATE, STAYING DISARMED")
+        saveAlarmState()
+        return
+
+    trigger = "restored after restart"
+    profileNumber = alarmstate.find_profile(state, [profile["name"] for profile in alarmProfiles])
+    if profileNumber is None:
+        profileNumber = 0
+        trigger += ", saved profile no longer exists so using the first one"
+    currentAlarmProfile = profileNumber
+    print(f"RESTORING ALARM STATE. ARMED: {state['armed']}, PROFILE: {getProfileName(profileNumber)}")
+    if state["armed"] and not armed:  # may have been armed by button already
+        toggleArmed(getTimeSec(), trigger)
+
+    # added after arming, as that forgets all devices. The ones that don't report soon are then missing
+    now = getTimeSec()
+    for deviceId, deviceType in state["devices"].items():
+        if deviceId not in memberDevices:
+            memberDevices[deviceId] = getMemberDeviceDictEntry(
+                id=deviceId,
+                firstSeen=now,
+                firstSeenReadable=getReadableTime(),
+                deviceType=deviceType,
+                lastSeen=time.monotonic(),
+                lastSeenReadable=getReadableTime(),
+                friendlyName=getFriendlyDeviceName(int(deviceId, 16)),
+                lastArmedTimeSec=now + armPerDeviceTimeoutBeforeTriggeringAlarm if armed else -1,
+            )
+    saveAlarmState()
 
 
 def getMemberDeviceDictEntry(
@@ -323,7 +448,7 @@ def resetMemberDevices():
             firstSeen=getTimeSec(),
             firstSeenReadable=getReadableTime(),
             deviceType="0x10",
-            lastSeen=getTimeSec(),
+            lastSeen=time.monotonic(),
             lastSeenReadable=getTimeSec(),
             friendlyName=getFriendlyDeviceName(DENON_ID),
             lastArmedTimeSec=-1,
@@ -407,6 +532,7 @@ def getReadableTimeFromTimestamp(timestamp):
 
 def possiblyAddMember(msg):
     global memberDevices
+    global memberDevicesNeedToBeSaved
     now = getTimeSec()
     senderId = msg[0]
     if senderId != HOME_BASE_ID:
@@ -428,7 +554,7 @@ def possiblyAddMember(msg):
                 firstSeen=now,
                 firstSeenReadable=readableTimestamp,
                 deviceType=msg[3],
-                lastSeen=now,
+                lastSeen=time.monotonic(),
                 lastSeenReadable=readableTimestamp,
                 friendlyName=getFriendlyDeviceName(senderId),
                 lastArmedTimeSec=(
@@ -439,6 +565,7 @@ def possiblyAddMember(msg):
                     else now + armPerDeviceTimeoutBeforeTriggeringAlarm
                 ),
             )
+            memberDevicesNeedToBeSaved = True
 
             # if a new device is added while armed, set its power state according to the current profile
             if (
@@ -448,7 +575,7 @@ def possiblyAddMember(msg):
                 setDevicePower(senderId)
 
         else:  # existing device sending a signal
-            memberDevices[hex(senderId)]["lastSeen"] = now
+            memberDevices[hex(senderId)]["lastSeen"] = time.monotonic()
             memberDevices[hex(senderId)]["lastSeenReadable"] = readableTimestamp
             if hex(senderId) in currentlyMissingDevices and debug:
                 print(
@@ -518,6 +645,7 @@ def getFriendlyDeviceNamesFromDeviceDictionary(dict):
 
 def checkMembersOnline():
     now = getTimeSec()
+    monotonicNow = time.monotonic()  # the clock of a Raspberry Pi jumps when it gets the time after booting
     global lastCheckedMissingDevicesMsec
     global missingDevicesInCurrentArmCycle
     global everMissingDevices
@@ -526,10 +654,10 @@ def checkMembersOnline():
     for memberId in memberDevices:
         if (
             not memberId in exceptMissingDevices
-            and memberDevices[memberId]["lastSeen"] + deviceAbsenceThresholdSec < now
+            and memberDevices[memberId]["lastSeen"] + deviceAbsenceThresholdSec < monotonicNow
         ):
             print(
-                f"Adding missing device {memberId} at {getReadableTime()}. missing for {(getTimeSec()-memberDevices[memberId]['lastSeen'])} seconds"
+                f"Adding missing device {memberId} at {getReadableTime()}. missing for {(monotonicNow-memberDevices[memberId]['lastSeen']):.0f} seconds"
             )
             missingMembers.append(memberId)
             everMissingDevices[memberId] = True
@@ -890,9 +1018,18 @@ def run(webserver_message_queue):
 
     while True:
         line = ser.readline()
+        if getTimeSec() > firstTurnedOnTimestamp + timeAllottedToBuildOutMembersSec:
+            restoreAlarmState()
+        if (
+            memberDevicesNeedToBeSaved
+            and getTimeSec() >= lastSavedAlarmStateSec + saveMemberDevicesEverySec
+        ):
+            saveAlarmState()
         if not webserver_message_queue.empty():
             message = webserver_message_queue.get()
             # print(f"GOT MESSAGE: {message}")
+            if message["request"].startswith(("ENABLE-ALARM", "DISABLE-ALARM", "SET-ALARM-PROFILE-")):
+                restoreAlarmState()  # if not done yet, so that the request applies on top of it
             if message["request"] == "ENABLE-ALARM" and getArmedStatus() == False:
                 toggleArmed(getTimeSec(), f"WEB API {message['ip']}")
             elif message["request"] == "DISABLE-ALARM" and getArmedStatus() == True:
@@ -1146,6 +1283,7 @@ def clearOldData():
     global everMissingDevices
     global currentlyMissingDevices
     global pastEvents
+    global memberDevicesNeedToBeSaved
 
     everTriggeredWithinAlarmCycle = {}
     everTriggered = {}
@@ -1155,6 +1293,7 @@ def clearOldData():
     currentlyMissingDevices = []
     pastEvents = []
     resetMemberDevices()
+    memberDevicesNeedToBeSaved = True
 
 
 def stopsendingcan():

@@ -1,0 +1,23 @@
+# Where and how ./deploy.sh installs Bobik. Copy this to deploy.conf and adapt it.
+# For more machines: one file each, used with ./deploy.sh other.conf
+
+# SSH login of the machine, or its name in ~/.ssh/config (for example for another port)
+TARGET=pi@bobik.lan
+# folder on that machine, from the login's home directory or starting with /
+DIR=Development/bobik-containerized
+
+# how browsers reach that machine. The server certificate has to contain DOMAIN
+DOMAIN=bobik.lan
+IP=192.168.1.10
+
+# what /video/ shows, or none. If it runs on the target itself: http://host.docker.internal:PORT/
+CAMERA_URL=http://192.168.1.50:8000/
+# the Denon receiver that plays the alarm sounds
+DENON=denonoffice.lan
+
+# the Arduino. A name from /dev/serial/by-id/ stays the same whichever port it is in
+SERIAL=/dev/ttyUSB0
+
+# e-mail alerts: the smtp-config.json on this computer to install, or empty to leave the one on the target alone.
+# With "method": "gmail", gmail-token.json has to be in the same folder. See controller/plugins/smtp/README.md
+SMTP_CONFIG=controller/config/smtp-config.json

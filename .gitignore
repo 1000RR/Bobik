@@ -8,3 +8,15 @@ controller/__pycache__
 BUILD_IDS
 .pio/
 .opencode
+__pycache__
+/deploy.conf
+
+# folders with settings, secrets and certificates. Only the examples go to git
+/certs/
+/controller/config/*
+!/controller/config/*.example.json
+/controller/state/*
+!/controller/state/.gitignore
+/nginx/conf/*
+!/nginx/conf/.gitignore
+!/nginx/conf/nginx.example.conf

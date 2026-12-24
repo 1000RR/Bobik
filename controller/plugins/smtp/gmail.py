@@ -156,4 +156,6 @@ def authorize(client_path, token_path):
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         raise SystemExit(__doc__)
-    authorize(sys.argv[1], Path(__file__).parents[2] / TOKEN_FILE_NAME)
+    from paths import config_path  # only here, so that sending emails depends on nothing else
+
+    authorize(sys.argv[1], Path(config_path(TOKEN_FILE_NAME)))

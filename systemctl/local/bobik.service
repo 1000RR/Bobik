@@ -1,0 +1,20 @@
+[Unit]
+Description=Raspberry Pi Alarm
+After=sound.target
+Wants=sound.target
+
+
+[Service]
+User=uzun
+Group=uzun
+#ExecStartPre=/bin/sleep 3
+Restart=always
+#RestartSec=5s
+ExecStart=/usr/bin/python3 /home/uzun/Development/Bobik/server.py
+StandardOutput=append:/var/log/raspialarm.log
+StandardError=append:/var/log/raspialarm.error.log
+#RootDirectory=/home/uzun/Development/Bobik/
+#WorkingDirectory=/home/uzun/Development/Bobik/
+
+[Install]
+WantedBy=multi-user.target

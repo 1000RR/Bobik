@@ -1,13 +1,17 @@
 # Email alerts
 
 Emails logged events. Which events are sent is set by the profiles in `alarmconstants.py`.
-How and to whom is set by `smtp-config.json` in the `controller` directory:
+How and to whom is set by `smtp-config.json` in the `controller/config` directory:
 
 - `method`: `gmail` (Gmail API, token that can only send) or `smtp` (any mail server, password)
 - `to`, `cc`, `bcc`: lists of addresses. Any can be empty, but not all three
 - `batchSeconds`: 0 emails every event on its own, up to 60 collects events into one email
 
-An alarm profile in `alarmProfiles.json` can also pick the email profile, by its `id` in `alarmconstants.py`:
+Alarms have the subject `ALARM <name> <address>` and the line `ALARM: <name> <address> triggered at <time>`.
+Triggers without an alarm look the same, with `TRIGGER` instead of `ALARM`.
+Names come from `DEVICE_DICTIONARY` in `alarmconstants.py`. A device that isn't listed there shows only its address.
+
+An alarm profile in `config/alarmProfiles.json` can also pick the email profile, by its `id` in `alarmconstants.py`:
 
 ```json
 "name": "Away",
@@ -38,11 +42,11 @@ Do this signed in to Google as the account that **sends** the emails. Menu names
    ```
 
    Sign in as the sending account. The "unverified app" warning is about your own app: continue.
-   This creates `gmail-token.json`.
-7. Copy `smtp-config.gmail.example.json` to `smtp-config.json`, and fill in `from` (the sending
+   This creates `config/gmail-token.json`.
+7. In `config`, copy `smtp-config.gmail.example.json` to `smtp-config.json`, and fill in `from` (the sending
    account) and the recipients.
-8. Copy `gmail-token.json` and `smtp-config.json` to the `controller` directory of the Raspberry Pi,
-   then restart the controller.
+8. Set `SMTP_CONFIG=controller/config/smtp-config.json` in `deploy.conf`, then run `./deploy.sh --config`. It sends
+   both files. Without the script: copy them to `controller/config` on the Raspberry Pi and restart the controller.
 9. Delete the downloaded client file. Its contents are now in `gmail-token.json`.
 
 `gmail-token.json` allows sending email as that account, so keep it private. Git ignores it.

@@ -1,2 +1,2 @@
 #!/bin/bash
-export DENONADDRESS="denonmain.lan"
+export DENONADDRESS="${BOBIK_DENON:-denonoffice.lan}"

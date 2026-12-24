@@ -60,8 +60,8 @@ const AlarmEnableButton: React.FC<{
     children?: React.ReactNode,
     showIcon?: boolean
 }> = ({ className, children, showIcon}) => {
-    const imgSrcArmed = "/assets/attackdog.jpg";
-    const imgSrcDisarmed = "/assets/dogue.jpg";
+    const imgSrcArmed = "/assets/attackdog-face.jpg";
+    const imgSrcDisarmed = "/assets/dogue-face.jpg";
 
     const isArmed = useSelector(function (state: AppStateSlice) { 
         return state.appState.status?.armStatus === "ARMED"
@@ -87,7 +87,13 @@ const AlarmEnableButton: React.FC<{
 
     return (<div className={"line_height_reduced"} style={{ width: "100%" }}>
         <CompositeStyledButton ref={buttonRef} className={`alarm-state-button ${className} ${isArmed ? 'alarm-state-on' : 'alarm-state-off'}`} onClick={(e)=>{e.currentTarget.blur(); /*handler(e);*/}}>
-            {showIcon ? <Image className={`fadeoutImageRound scale_mobile ${alarmTriggered ? 'invertTransitions' : ''}`} alt="" height="90" width="90" src={isArmed ? imgSrcArmed : imgSrcDisarmed}></Image> : <PowerIndicator secondsPerRotation={isArmed ? 1 : 0} color={isArmed ? "cyan" : "maroon"} dotColor={isArmed ? "#215dbe" : "red"}></PowerIndicator>}
+            {/*both are always there, so that they can fade into each other as the bar changes size*/}
+            <div className={`top-bar-icon ${showIcon ? '' : 'small'}`}>
+                <Image className={`top-bar-dog fadeoutImageRound scale_mobile ${alarmTriggered ? 'invertTransitions' : ''}`} alt="" height="76" width="76" src={isArmed ? imgSrcArmed : imgSrcDisarmed}></Image>
+                <div className="top-bar-indicator">
+                    <PowerIndicator secondsPerRotation={isArmed ? 1 : 0} color={isArmed ? "cyan" : "maroon"} dotColor={isArmed ? "#215dbe" : "red"}></PowerIndicator>
+                </div>
+            </div>
                 <Clock></Clock>
                 <div className={"alarm-profile"}>
                     {buttonText}

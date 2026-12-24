@@ -138,7 +138,11 @@ class SmtpNotifier:
             Thread(target=self._run, daemon=True).start()
 
     def log_event(self, event, armed):
-        """event: {"event": str, "time": str, "trigger": str}. Returns immediately."""
+        """event: {"event": str, "time": str, "trigger": str}. Returns immediately.
+
+        Optional: "text", its line in the email, and "subject". An email has the subject of its
+        first event, or of the first one with "urgent": True if there is any.
+        """
         if not self._config:
             return
         state = WHEN_ARMED if armed else WHEN_DISARMED
@@ -270,10 +274,11 @@ class SmtpNotifier:
 
     def _send(self, batch):
         config = self._config
-        names = list(dict.fromkeys(event["event"] for event in batch))
+        main = next((event for event in batch if event.get("urgent")), batch[0])
+        subject = main.get("subject") or f"BOBIK: {main['event']}"
 
         message = EmailMessage()
-        message["Subject"] = f"BOBIK: {names[0]}" + (
+        message["Subject"] = subject + (
             f" (+{len(batch) - 1} more)" if len(batch) > 1 else ""
         )
         message["From"] = config["from"]
@@ -283,7 +288,8 @@ class SmtpNotifier:
         message["Date"] = localtime()
         message.set_content(
             "\n".join(
-                f"{event['time']} | {event['event']} | {event.get('trigger', '')}"
+                event.get("text")
+                or f"{event['time']} | {event['event']} | {event.get('trigger', '')}"
                 for event in batch
             )
             + "\n"

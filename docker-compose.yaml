@@ -1,0 +1,67 @@
+# Code, settings, certificates and saved data are in the folders next to this file and are mounted, see DOCKER.md
+name: bobik
+
+x-common: &common
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging: # Docker's own log. log-to-file.sh also writes to ./logs
+    options: { max-size: 10m, max-file: "3" }
+
+services:
+  nginx: # the only one that can be reached from the network
+    <<: *common
+    build: ./nginx
+    # "info" also shows refused certificates and broken connections
+    command: ["/log-to-file.sh", nginx, nginx, -c, /etc/nginx/bobik/nginx.conf, -g, "daemon off; error_log /var/log/nginx/error.log info;"]
+    ports: ["80:80", "443:443"]
+    networks: [ui, api]
+    depends_on: # nginx looks up addresses only when it starts, except those with "resolve" in nginx.conf
+      frontend: { condition: service_started, restart: true }
+      controller: { condition: service_started, restart: true }
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - { type: bind, source: ./nginx/conf, target: /etc/nginx/bobik, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./certs, target: /certs, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: /etc/localtime, target: /etc/localtime, read_only: true }
+      - { type: bind, source: ./logs, target: /logs, bind: { create_host_path: false } }
+      - { type: bind, source: ./log-to-file.sh, target: /log-to-file.sh, read_only: true, bind: { create_host_path: false } }
+
+  frontend:
+    <<: *common
+    build: ./frontend
+    command: ["/log-to-file.sh", frontend, nginx, -g, "daemon off;"]
+    networks: [ui]
+    volumes: # made by npm run build-static
+      - { type: bind, source: ./frontend/out, target: /usr/share/nginx/html, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: /etc/localtime, target: /etc/localtime, read_only: true }
+      - { type: bind, source: ./logs, target: /logs, bind: { create_host_path: false } }
+      - { type: bind, source: ./log-to-file.sh, target: /log-to-file.sh, read_only: true, bind: { create_host_path: false } }
+
+  controller:
+    <<: *common
+    build: ./controller
+    command: ["/log-to-file.sh", --time, controller, python, server.py]
+    networks: [api]
+    user: "${BOBIK_UID:-1000}:${BOBIK_GID:-1000}" # the owner of controller/state
+    group_add: ["${BOBIK_SERIAL_GID:-dialout}", "${BOBIK_SOUND_GID:-audio}"] # who may use the devices below
+    cap_drop: [ALL]
+    devices:
+      - "${BOBIK_SERIAL:-/dev/ttyUSB0}:/dev/ttyUSB0"
+      - /dev/snd
+    environment:
+      BOBIK_CERT_FILE: /certs/bobik-cert.pem
+      BOBIK_ORIGINS: ${BOBIK_ORIGINS:-}
+      BOBIK_DENON: ${BOBIK_DENON:-}
+    volumes:
+      - { type: bind, source: ./controller, target: /app, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./controller/config, target: /config, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: ./controller/state, target: /state, bind: { create_host_path: false } }
+      # not the key: this is only for showing the expiry date
+      - { type: bind, source: ./certs/bobik-cert.pem, target: /certs/bobik-cert.pem, read_only: true, bind: { create_host_path: false } }
+      - { type: bind, source: /etc/localtime, target: /etc/localtime, read_only: true }
+      - { type: bind, source: ./logs, target: /logs, bind: { create_host_path: false } }
+      - { type: bind, source: ./log-to-file.sh, target: /log-to-file.sh, read_only: true, bind: { create_host_path: false } }
+
+networks:
+  ui: # keeps frontend and controller apart
+  api:

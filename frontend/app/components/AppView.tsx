@@ -67,11 +67,11 @@ const AppView: React.FC = () => {
 
     const unavailableContent = <div style={{display: "flex", flexDirection: "column", alignItems: "center", fontSize: "40px", textAlign: "center", fontWeight: "normal", fontFamily: "futura"}}>
         Alarm Unavailable
-        <Image className="fadeoutImageRound" src={"/assets/dogsleep.jpg"} width="150" height="150" alt=""></Image>
+        <Image className="fadeoutImageRound" src={"/assets/dogsleep-face.jpg"} width="150" height="150" alt=""></Image>
     </div>;
     const loadingContent = <div style={{display: "flex", flexDirection: "column", alignItems: "center", fontSize: "40px", textAlign: "center", fontWeight: "normal", fontFamily: "futura"}}>
         Loading Alarm
-        <Image className="fadeoutImageRound" src={"/assets/dogread.jpg"} width="150" height="150" alt=""></Image>
+        <Image className="fadeoutImageRound" src={"/assets/dogread-face.jpg"} width="150" height="150" alt=""></Image>
     </div>;   
     
     useEffect(() => {
@@ -132,10 +132,10 @@ const AppView: React.FC = () => {
                         '/icon512.png',
                         '/icon180.png',
                         '/favicon.ico',
-                        '/assets/attackdog.jpg',
-                        '/assets/dogread.jpg',
-                        '/assets/dogsleep.jpg',
-                        '/assets/dogue.jpg',
+                        '/assets/attackdog-face.jpg',
+                        '/assets/dogread-face.jpg',
+                        '/assets/dogsleep-face.jpg',
+                        '/assets/dogue-face.jpg',
                         '/assets/garage_closed.png',
                         '/assets/garage_open.png',
                         '/assets/required.svg']}
@@ -152,32 +152,30 @@ const AppView: React.FC = () => {
                         <TopPanelSpacer></TopPanelSpacer>
                         <IndicatorPanel></IndicatorPanel>
                         <ButtonWithDrawer flexDirection="column" className={appState.status?.armStatus === 'ARMED' ? "alarm-state-on" : "alarm-state-off"} buttonText="Alarm Control"><ArmButtonList buttonMode={ArmButtonMode.SWITCH_AND_ENABLE_QUICKLIST}></ArmButtonList></ButtonWithDrawer>
-                        <ButtonWithDrawer flexDirection="row" buttonText="UI & Alert Controls" keepChildrenInDomOnClose={true}>
-                            <UIControls ref={notifRef}/>
-                            {/* keep at top level - must always be rendered as local alarm depends on elements being in DOM */}
-                        </ButtonWithDrawer>
-                        <ButtonWithDrawer flexDirection="column" justifyContent="flex-start" buttonText="Advanced" disableinternalspacing={true}>
+                        <ButtonWithDrawer flexDirection="column" justifyContent="flex-start" buttonText="Advanced" disableinternalspacing={true} keepChildrenInDomOnClose={true}>
+                            {/* UIControls must always be rendered, as the local alarm sound and notifications depend on it. So both drawers around it keep their children when closed */}
                             <ButtonWithDrawer flexDirection="column" buttonText="Special Functions"><SpecialFunctions></SpecialFunctions></ButtonWithDrawer>
                             <ButtonWithDrawer flexDirection="column" buttonText="Extended Alarm Profiles List"><ArmButtonList buttonMode={ArmButtonMode.SWITCH_AND_ENABLE}></ArmButtonList></ButtonWithDrawer>
+                            <ButtonWithDrawer flexDirection="row" buttonText="UI & Alert Controls" keepChildrenInDomOnClose={true}><UIControls ref={notifRef}/></ButtonWithDrawer>
                             <ButtonWithDrawer flexDirection="column" buttonText="Email Alerts"><SmtpProfileList></SmtpProfileList></ButtonWithDrawer>
                             <ButtonWithDrawer flexDirection="column" justifyContent="flex-start" buttonText="Status" containsScrollable>
-                                <div style={{display: "flex", gap: 10}}>
-                                    <Button onClick={() => {scrollToBottom("statusContainer")}} className="scrollToBottomBtn scroll-btn">Bottom</Button>
-                                    <Button onClick={() => {scrollToTop("statusContainer")}}  className="scrollToTopBtn scroll-btn">Top</Button>
+                                <div className="scroll-btns">
+                                    <Button onClick={() => {scrollToBottom("statusContainer")}} className="scroll-btn">Bottom</Button>
+                                    <Button onClick={() => {scrollToTop("statusContainer")}} className="scroll-btn">Top</Button>
                                 </div>
                                 <pre id="statusContainer" className="dimmable">{JSON.stringify(appState.status, null, 2)}</pre>
                             </ButtonWithDrawer>
                             <ButtonWithDrawer flexDirection="column" justifyContent="flex-start" buttonText="Past Events" containsScrollable>
-                                <div style={{display: "flex", gap: 10}}>
-                                    <Button onClick={() => {scrollToBottom("eventsContainer")}} className="scrollToBottomBtn scroll-btn">Bottom</Button>
-                                    <Button onClick={() => {scrollToTop("eventsContainer")}}  className="scrollToTopBtn scroll-btn">Top</Button>
+                                <div className="scroll-btns">
+                                    <Button onClick={() => {scrollToBottom("eventsContainer")}} className="scroll-btn">Bottom</Button>
+                                    <Button onClick={() => {scrollToTop("eventsContainer")}} className="scroll-btn">Top</Button>
                                 </div>
                                 <pre id="eventsContainer" className="dimmable">{JSON.stringify(appState.pastEvents, null, 2)}</pre>
                             </ButtonWithDrawer>
                             <ButtonWithDrawer flexDirection="column" justifyContent="flex-start" buttonText="Profile Definitions" containsScrollable>
-                                <div style={{display: "flex", gap: 10}}>
-                                    <Button onClick={() => {scrollToBottom("profilesContainer")}} className="scrollToBottomBtn scroll-btn">Bottom</Button>
-                                    <Button onClick={() => {scrollToTop("profilesContainer")}}  className="scrollToTopBtn scroll-btn">Top</Button>
+                                <div className="scroll-btns">
+                                    <Button onClick={() => {scrollToBottom("profilesContainer")}} className="scroll-btn">Bottom</Button>
+                                    <Button onClick={() => {scrollToTop("profilesContainer")}} className="scroll-btn">Top</Button>
                                 </div>
                                 <pre id="profilesContainer" className="dimmable">{JSON.stringify(appState.alarmProfiles, null, 2)}</pre>
                             </ButtonWithDrawer>

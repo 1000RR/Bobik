@@ -23,6 +23,11 @@ export enum VIDEO_SIZE {
   LARGE = "large"
 }
 
+/** How long to wait for the first picture before starting over (ms). */
+const FIRST_PICTURE_TIMEOUT_MS = 15_000;
+/** How long the check for the reason waits for an answer (ms). */
+const CHECK_TIMEOUT_MS = 8_000;
+
 type LastFrame = { canvas: HTMLCanvasElement; pausedAt: Date };
 
 /** The picture each stream showed when it was last stopped, by src. Shown while the stream reconnects. */
@@ -55,6 +60,27 @@ const getVideo = (frame: HTMLIFrameElement | null): HTMLImageElement | null => {
   return video;
 };
 
+/** Why no picture comes, for the user. An <img> doesn't tell, so this asks for the stream once more. */
+const findProblem = async (src: string): Promise<string> => {
+  const abort = new AbortController();
+  let isTooSlow = false;
+  const timer = window.setTimeout(() => {
+    isTooSlow = true;
+    abort.abort();
+  }, CHECK_TIMEOUT_MS);
+  try {
+    const { ok, status } = await fetch(src, { cache: "no-store", signal: abort.signal });
+    if (ok) return "The camera is connected but sends no picture.";
+    if (status === 502 || status === 504) return `The camera can't be reached (error ${status}).`;
+    return `The video address answers with error ${status}.`;
+  } catch {
+    return isTooSlow ? "The camera doesn't answer." : "Bobik can't be reached.";
+  } finally {
+    window.clearTimeout(timer);
+    abort.abort(); // the stream would go on otherwise
+  }
+};
+
 const MjpegImage: React.FC<MjpegImageProps> = ({
   src,
   refreshMs = 60_000,
@@ -63,11 +89,13 @@ const MjpegImage: React.FC<MjpegImageProps> = ({
   videoSize: VideoSize
 }) => {
   const [isLive, setIsLive] = useState<boolean>(false);
+  const [problem, setProblem] = useState<string | undefined>(undefined);
   const [aspectRatio, setAspectRatio] = useState<string | undefined>(undefined);
   const [lastFrame] = useState<LastFrame | undefined>(() => lastFrames.get(src));
   const backoffRef = useRef<number>(initialBackoff);
   const timerRef = useRef<number | null>(null);
   const retryTimerRef = useRef<number | undefined>(undefined);
+  const firstPictureTimerRef = useRef<number | undefined>(undefined);
   const runningRef = useRef<boolean>(false);
   const hasLiveFrameRef = useRef<boolean>(false);
   const [videoSize, setVideoSize] = useState<VIDEO_SIZE>(VideoSize ?? VIDEO_SIZE.LARGE);
@@ -106,19 +134,38 @@ const MjpegImage: React.FC<MjpegImageProps> = ({
   const bust = useCallback(function bust() {
     const video = getVideo(videoFrameRef.current);
     if (!runningRef.current || !video) return;
+    const handleFailure = () => {
+      window.clearTimeout(firstPictureTimerRef.current);
+      hasLiveFrameRef.current = false;
+      setIsLive(false);
+      restartWithBackoff(bust);
+      findProblem(src).then((found) => {
+        if (runningRef.current && !hasLiveFrameRef.current) setProblem(found);
+      });
+    };
+    window.clearTimeout(firstPictureTimerRef.current);
+    if (!hasLiveFrameRef.current) {
+      // A connection that opens but brings no picture causes neither load nor error
+      firstPictureTimerRef.current = window.setTimeout(() => {
+        if (!runningRef.current) return;
+        video.onload = video.onerror = null;
+        video.remove();
+        videoFrameRef.current?.contentWindow?.stop();
+        handleFailure();
+      }, FIRST_PICTURE_TIMEOUT_MS);
+    }
     video.onload = () => {
       if (!runningRef.current) return;
+      window.clearTimeout(firstPictureTimerRef.current);
       hasLiveFrameRef.current = true;
+      setProblem(undefined);
       setAspectRatio(`${video.naturalWidth} / ${video.naturalHeight}`);
       setIsLive(true);
       backoffRef.current = initialBackoff; // reset on success
       startTimer(bust);
     };
     video.onerror = () => {
-      if (!runningRef.current) return;
-      hasLiveFrameRef.current = false;
-      setIsLive(false);
-      restartWithBackoff(bust);
+      if (runningRef.current) handleFailure();
     };
     const sep = src.includes("#") ? "&" : "#";
     video.src = `${src}${sep}t=${Date.now()}`;
@@ -179,6 +226,7 @@ const MjpegImage: React.FC<MjpegImageProps> = ({
       runningRef.current = false;
       stopTimer();
       window.clearTimeout(retryTimerRef.current);
+      window.clearTimeout(firstPictureTimerRef.current);
       const video = getVideo(frame);
       if (video && hasLiveFrameRef.current) {
         saveLastFrame(src, video);
@@ -224,9 +272,9 @@ const MjpegImage: React.FC<MjpegImageProps> = ({
             ref={lastFrameRef}
         />}
       </div>
-      {isEmpty && <div className="video-waiting-label">Waiting for video…</div>}
+      {isEmpty && <div className="video-waiting-label">{problem ? `No video. ${problem} Still trying…` : "Waiting for video…"}</div>}
       {showLastFrame && <div className="video-last-frame-label">
-        Reconnecting. Picture from {ParseUtils.formatDate(lastFrame.pausedAt)}
+        {problem ? `${problem} Still trying.` : "Reconnecting."} Picture from {ParseUtils.formatDate(lastFrame.pausedAt)}
       </div>}
     </div>
   );

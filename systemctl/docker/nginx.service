@@ -1,0 +1,24 @@
+# nginx and the web page in Docker. They also run without the server: the page then has only the video.
+# Install on the Pi as /etc/systemd/system/bobik-nginx.service, NOT as nginx.service:
+# that is the name of the normal nginx outside Docker, and this file would take its place.
+
+[Unit]
+Description=Bobik web server and UI [containerized]
+Requires=docker.service
+After=docker.service bobik.service
+
+[Service]
+# the script starts the containers and exits; the service then counts as running until it is stopped
+Type=oneshot
+RemainAfterExit=yes
+User=uzun
+Group=uzun
+ExecStart=/home/uzun/scripts/startbobik.sh nginx
+ExecStop=/home/uzun/scripts/startbobik.sh --down nginx
+Restart=on-failure
+RestartSec=10
+StandardOutput=append:/var/log/bobik-nginx.log
+StandardError=append:/var/log/bobik-nginx.error.log
+
+[Install]
+WantedBy=multi-user.target

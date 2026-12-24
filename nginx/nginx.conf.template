@@ -1,0 +1,138 @@
+# deploy.sh fills in the @...@ from deploy.conf and installs this as nginx/conf/nginx.conf on the target.
+# Paths and names here are those inside the nginx container:
+#   /certs = ../../certs, frontend and controller = the other two containers,
+#   host.docker.internal = the machine itself ("localhost" would be this container)
+
+user nginx;
+worker_processes auto;
+pid /run/nginx.pid;
+
+events {
+    worker_connections 768;
+}
+
+http {
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+    server_tokens off;
+
+    log_format rich '$remote_addr - $remote_user [$time_local] '
+                    '"$request" $status $body_bytes_sent '
+                    '"$http_referer" "$http_user_agent" '
+                    'host=$host scheme=$scheme cert=$ssl_client_verify rt=$request_time '
+                    'ua=$upstream_addr us=$upstream_status urt=$upstream_response_time';
+    access_log /var/log/nginx/access.log rich;  # shown by: docker compose logs nginx
+
+    sendfile on;
+    keepalive_timeout 65s;
+    keepalive_requests 1000;
+
+    ssl_protocols TLSv1.3;
+    ssl_session_tickets off;
+    ssl_session_cache shared:SSL:20m;
+    ssl_session_timeout 15m;
+
+    map $http_upgrade $connection_upgrade {
+        default upgrade;
+        ''      close;
+    }
+
+    upstream bobik_ui {
+        server frontend:3000;
+    }
+
+    # "resolve" looks the address up while running, so nginx also works without the controller:
+    # the page then loads with the video, and says that the alarm is unavailable
+    upstream bobik_controller {
+        zone bobik_controller 64k;
+        resolver 127.0.0.11 valid=5s ipv6=off;  # Docker's own
+        server controller:8080 resolve;
+    }
+
+    server {
+        listen 80;
+        server_name @DOMAIN@ @IP@;
+        return 301 https://@DOMAIN@$request_uri;
+    }
+
+    server {
+        listen 443 ssl;
+        http2 on;
+        server_name @DOMAIN@ @IP@;
+
+        ssl_certificate /certs/bobik-cert.pem;
+        ssl_certificate_key /certs/bobik-key.pem;
+        ssl_client_certificate /certs/bobik-client-ca.pem;
+
+        # "optional" because phones load the icons and the manifest without their certificate.
+        # So every location has to check $ssl_client_verify itself, except those that are meant to be public.
+        ssl_verify_client optional;
+
+        ### Public: icons and manifest only
+
+        location = /manifest.json { proxy_pass http://bobik_ui; }
+        location = /favicon.ico   { proxy_pass http://bobik_ui; }
+        location = /icon180.png   { proxy_pass http://bobik_ui; }
+        location = /icon192.png   { proxy_pass http://bobik_ui; }
+        location = /icon512.png   { proxy_pass http://bobik_ui; }
+        location = /apple-touch-icon-180.png { proxy_pass http://bobik_ui/icon180.png; }
+
+        ### Only with a client certificate
+
+        # the UI
+        location / {
+            if ($ssl_client_verify != SUCCESS) { return 496; }
+            proxy_pass http://bobik_ui;
+        }
+
+        # live data and commands (arming, disarming)
+        location /socket.io/ {
+            if ($ssl_client_verify != SUCCESS) { return 496; }
+            proxy_pass http://bobik_controller;
+            proxy_connect_timeout 3s;  # so that the page soon notices when the controller is gone
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $connection_upgrade;
+            proxy_set_header Host $host;
+            proxy_set_header X-Forwarded-For $remote_addr;  # shown in the event log
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_buffering off;
+        }
+
+        location = /video { return 301 /video/; }
+
+        location /video/ {
+            if ($ssl_client_verify != SUCCESS) { return 496; }
+            proxy_pass @CAMERA_URL@;
+            proxy_http_version 1.1;
+
+            # Preserve client info
+            proxy_set_header Host              $host;
+            proxy_set_header X-Real-IP         $remote_addr;
+            proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_set_header Connection        "";  # keep-alive over HTTP/1.1
+
+            # Long-running stream hygiene
+            proxy_buffering           off;
+            proxy_request_buffering   off;
+            sendfile                  off;
+            tcp_nodelay               on;
+            gzip                      off;
+            chunked_transfer_encoding on;  # allow chunked MJPEG/etc.
+            proxy_read_timeout        3600s;
+            proxy_send_timeout        3600s;
+            add_header X-Accel-Buffering "no" always;
+
+            # Absolutely no caching anywhere (browsers, proxies, CDNs)
+            add_header Cache-Control     "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0, s-maxage=0" always;
+            add_header Pragma            "no-cache" always;  # legacy HTTP/1.0
+            add_header Expires           "0" always;
+            add_header Surrogate-Control "no-store" always;
+            etag               off;
+            if_modified_since  off;
+            proxy_no_cache     1;
+            proxy_cache_bypass 1;
+        }
+    }
+}

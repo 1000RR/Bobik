@@ -31,7 +31,7 @@ sys.path.insert(0, str(CONTROLLER))
 from alarmconstants import DEVICE_DICTIONARY, GARAGE_DOOR_SENSOR_ID, SMTP_PROFILES  # noqa: E402
 from plugins.smtp.plugin import is_known_profile_id, load_batch_seconds, load_profile_ids  # noqa: E402
 
-config = json.loads((CONTROLLER / "alarmProfiles.json").read_text())
+config = json.loads((CONTROLLER / "config" / "alarmProfiles.json").read_text())
 profiles = config["profiles"]
 devices = {
     id: name
@@ -43,7 +43,7 @@ state = {"armed": False, "profile": 0, "garage_open": False, "smtp": SMTP_PROFIL
 past_events = []
 
 # Logs invalid batch times, as the real server does. No email is sent from here.
-smtp_batch_seconds = load_batch_seconds(SMTP_PROFILES, CONTROLLER / "smtp-config.json")
+smtp_batch_seconds = load_batch_seconds(SMTP_PROFILES, CONTROLLER / "config" / "smtp-config.json")
 
 # Likewise for unknown email profile ids in alarmProfiles.json
 smtp_names_by_id = load_profile_ids(SMTP_PROFILES)
