@@ -10,7 +10,7 @@ MCU memory limits are otherwise equivalent.
 
 The build inputs are pinned:
 
-- PlatformIO Core 6.1.19 (`requirements-build.txt`)
+- PlatformIO Core 6.2.0 (`requirements-build.txt`)
 - PlatformIO Atmel AVR platform 5.3.0
 - autowp-mcp2515 1.3.1
 - ssd1306 1.8.8
@@ -23,8 +23,8 @@ tests are excluded from the embedded source tree by `build_src_filter`.
 Run the host regression suite with any C++11 compiler:
 
 ```sh
-make -C controller/tests/host test
-make -C controller/tests/host sanitize
+make -C devices/arduino-controller/tests/host test
+make -C devices/arduino-controller/tests/host sanitize
 ```
 
 The suite covers strict serial parsing, malformed/truncated/oversized input,
@@ -38,11 +38,11 @@ Build the real firmware without uploading it:
 
 ```sh
 python3 -m venv .venv-platformio
-.venv-platformio/bin/python -m pip install -r controller/requirements-build.txt
+.venv-platformio/bin/python -m pip install -r devices/arduino-controller/requirements-build.txt
 .venv-platformio/bin/platformio run --environment controller_nano
 ```
 
-Verified on 2026-08-03 with the pinned inputs above:
+Verified on 2026-12-24 with the pinned inputs above:
 
 | Resource | Used | Available | Utilization |
 | --- | ---: | ---: | ---: |
