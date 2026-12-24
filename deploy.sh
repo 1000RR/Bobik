@@ -271,8 +271,14 @@ code="$(copy --exclude __pycache__ --exclude .DS_Store --exclude "*.bak" \
 on_target "chmod -R a+rX $CODE" # the controller may run as another user too
 [ -z "$code" ] || printf 'Controller code copied:\n%s\n' "$code"
 
-config=(--exclude smtp-config.json --exclude gmail-token.json --exclude "client_secret*" --exclude "*.bak" --exclude .DS_Store
-    controller/config/ "$TARGET:$DIR/controller/config/")
+filled="$(mktemp -d)"
+trap 'rm -rf "$filled"' EXIT
+# In a worktree the settings are links to the main checkout, and rsync skips links. So it gets copies
+mkdir "$filled/config"
+for file in controller/config/*; do
+    case "${file##*/}" in smtp-config.json | gmail-token.json | client_secret* | *.bak) ;; *) cp -p "$file" "$filled/config/" ;; esac
+done
+config=("$filled/config/" "$TARGET:$DIR/controller/config/")
 if [ -n "$with_config" ]; then
     copy "${config[@]}"
 else
@@ -281,8 +287,6 @@ else
         printf 'NOT copied, as these differ or are missing on the target (use --config to copy them):\n%s\n' "$different"
 fi
 
-filled="$(mktemp -d)"
-trap 'rm -rf "$filled"' EXIT
 text="$(< nginx/nginx.conf.template)"
 text=${text//@DOMAIN@/"$DOMAIN"}
 text=${text//@IP@/"$IP"}
