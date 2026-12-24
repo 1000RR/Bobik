@@ -132,6 +132,9 @@ MP3_PLAYER_PROGRAM = ["/usr/bin/mpg123", "-o", "alsa", "-a", "hw:2,0"] #specific
 # "id" is a unique whole number. An alarm profile in alarmProfiles.json can name it as "smtpProfileId"
 # to switch to that email profile whenever the alarm profile is set. Keep ids as they are when reordering.
 #
+# "formerNames" is optional. The selected profile is saved by name, so when renaming one, add its old name
+# there. Otherwise emails go back to the default profile, Off, at the next start.
+#
 # "batchSeconds" overrides the "batchSeconds" of smtp-config.json for that profile:
 #   -1 = no override, 0 = email every event individually,
 #   up to 60 = events logged within this many seconds of the first one go into the same email
@@ -143,10 +146,10 @@ SMTP_MISSING_NO_ALARM_EVENTS = [
     "NEW MISSING DEVICE, NO ALARM",
     "MISSING DEVICE IS BACK ONLINE",
 ]
+SMTP_ARM_EVENTS = ["ARMED"]
 SMTP_DISARM_EVENTS = ["DISARMED"]
 SMTP_NON_ALARMING_TRIGGER_EVENTS = ["SENSOR TRIGGERED WITH NO ALARM"]
 SMTP_OTHER_EVENTS = [
-    "ARMED",
     "SET PROFILE",
     "SENSOR TRIGGER STOPPED",
     "NEW MEMBER",
@@ -157,6 +160,7 @@ SMTP_OTHER_EVENTS = [
 ]
 SMTP_ALL_EVENTS_EXCEPT_MISSING = (
     SMTP_ALARM_EVENTS
+    + SMTP_ARM_EVENTS
     + SMTP_DISARM_EVENTS
     + SMTP_NON_ALARMING_TRIGGER_EVENTS
     + SMTP_OTHER_EVENTS
@@ -166,12 +170,14 @@ SMTP_PROFILES = [
     {"id": 0, "name": "Off", "batchSeconds": -1, "rules": []},
     {
         "id": 1,
-        "name": "Armed: Alarms, Disarm, and Non-Alarming Device Triggered",
+        "name": "Armed: Alarms, Arm, Disarm, and Non-Alarming Device Triggered",
+        "formerNames": ["Armed: Alarms, Disarm, and Non-Alarming Device Triggered"],
         "batchSeconds": -1,
         "rules": [
             {
                 "events": SMTP_ALARM_EVENTS
                 + SMTP_MISSING_ALARM_EVENTS
+                + SMTP_ARM_EVENTS
                 + SMTP_DISARM_EVENTS
                 + SMTP_NON_ALARMING_TRIGGER_EVENTS,
                 "when": "ARMED",

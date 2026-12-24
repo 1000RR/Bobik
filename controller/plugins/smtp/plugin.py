@@ -113,7 +113,8 @@ class SmtpNotifier:
                     "rules": [{"events": [str], "when": WHEN_*}]}]
 
         An entry in "events" matches any logged event whose text starts with it. The first
-        profile is the default. The selection is kept in state_path across restarts.
+        profile is the default. The selection is kept in state_path across restarts, by name:
+        an optional "formerNames": [str] keeps it when a profile has been renamed.
         """
         self._profiles = {
             profile["name"]: [
@@ -126,6 +127,11 @@ class SmtpNotifier:
                 if when not in (WHEN_ARMED, WHEN_DISARMED, WHEN_ANY):
                     raise ValueError(f"unknown \"when\" in SMTP profile: {when!r}")
         self._names_by_id = load_profile_ids(profiles)
+        self._new_names = {
+            former_name: profile["name"]
+            for profile in profiles
+            for former_name in profile.get("formerNames", [])
+        }
         self._batch_seconds = load_batch_seconds(profiles, config_path)
         self._state_path = Path(state_path)
         self._queue = Queue()
@@ -212,6 +218,8 @@ class SmtpNotifier:
         except (OSError, ValueError, KeyError, TypeError) as error:
             print(f"SMTP: ignoring unreadable {self._state_path.name}: {error}")
             return default
+        if name not in self._profiles:
+            name = self._new_names.get(name, name)
         if name not in self._profiles:
             print(f"SMTP: saved profile {name!r} no longer exists, using {default!r}")
             return default
