@@ -20,16 +20,21 @@ const Clock: React.FC = () => {
 
   return (
     <div className="clock">
-      <span className="clock-day">{now.toLocaleString(navigator.language, { weekday: "short" })} </span>
-      {now.toLocaleString(navigator.language, {
-        month: "numeric",   // "1" … "12"
-        day: "numeric",     // "1" … "31"
+      <span className="clock-date">
+        <span className="clock-day">{now.toLocaleString(navigator.language, { weekday: "short" })} </span>
+        {now.toLocaleString(navigator.language, {
+          month: "numeric",   // "1" … "12"
+          day: "numeric"      // "1" … "31"
+        })}
+      </span>
+      <span className="clock-separator">, </span>
+      <span className="clock-time">{now.toLocaleString(navigator.language, {
         hour: "numeric",    // "00" … "23"
         minute: "2-digit",  // "00" … "59"
         second: "2-digit",  // "00" … "59"
         hour12: false,       // force 24-hour clock
         timeZoneName: "short" // "GMT", "PST", "PDT", etc.
-      })}
+      })}</span>
     </div>
   );
 };
