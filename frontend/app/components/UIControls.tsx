@@ -6,7 +6,8 @@ import React, {
   useState,
   forwardRef
 } from "react";
-import AlarmAudio, { AlarmAudioRef } from "@components/AlarmAudio";
+import { useDispatch, useSelector } from "react-redux";
+import { AppStateSlice, setLocalSound } from "@components/AppStateSlice";
 import Panel from "@components/Panel";
 
 // --- WakeLock types ---
@@ -23,8 +24,6 @@ interface NavigatorWithWakeLock extends Navigator {
 
 export interface NotificationController {
   sendNotification: (title: string, body: string, tag: string, renotify: boolean) => void;
-  playAlarmSound: () => void;
-  stopAlarmSound: () => void;
 }
 
 // eslint-disable-next-line react/display-name
@@ -34,10 +33,8 @@ export const UIControls = forwardRef<NotificationController>((_, ref) => {
   const wakeLockRef = useRef<WakeLockSentinelLike | null>(null);
   const [notifSupported, setNotifSupported] = useState(false);
   const [notifEnabled, setNotifEnabled] = useState(false);
-  const [beepOnAlarmEnabled, setBeepOnAlarmEnabled] = useState(false);
-  const [loudAlarmEnabled, setLoudAlarmEnabled] = useState(false); 
-
-  const alarmRef = useRef<AlarmAudioRef>(null);
+  const { isOn, isLoud } = useSelector((state: AppStateSlice) => state.appState.localSound); //played by AlarmSound
+  const dispatch = useDispatch();
 
   useEffect(() => {
     setWakeLockSupported(Boolean((navigator as NavigatorWithWakeLock).wakeLock));
@@ -100,21 +97,13 @@ export const UIControls = forwardRef<NotificationController>((_, ref) => {
     }
   };
 
-  const toggleBeepOnAlarm = async () => {
-    beepOnAlarmEnabled && alarmRef.current?.stop();
-    beepOnAlarmEnabled ? setBeepOnAlarmEnabled(false) : setBeepOnAlarmEnabled(true);
-    try {
-      await alarmRef.current?.unlock();
-    } catch (e) {
-      console.error(e);
-    }
+  const toggleSound = () => {
+    dispatch(setLocalSound({ isOn: !isOn, isLoud }));
   };
 
-  const toggleLoudAlarm = () => {
-    if (!beepOnAlarmEnabled)
-      return;
-    alarmRef.current?.stop();
-    setLoudAlarmEnabled(!loudAlarmEnabled);
+  const toggleLoudSound = () => {
+    if (isOn)
+      dispatch(setLocalSound({ isOn, isLoud: !isLoud }));
   };
 
   useImperativeHandle(ref, () => ({
@@ -122,14 +111,6 @@ export const UIControls = forwardRef<NotificationController>((_, ref) => {
       if (!notifEnabled || Notification.permission !== "granted") return;
       //@ts-expect-error TS2345
       new Notification(title, { body, tag, renotify});
-    },
-    playAlarmSound: () => {
-      if (beepOnAlarmEnabled) {
-        alarmRef.current?.play();
-      }
-    },
-    stopAlarmSound: () => {
-      alarmRef.current?.stop();
     }
   }));
 
@@ -163,8 +144,8 @@ export const UIControls = forwardRef<NotificationController>((_, ref) => {
       <label className="toggleSwitch" style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexDirection: "column" }}>
         <span>Sound on alarm</span>
         <div
-          className={`ios-switch ${beepOnAlarmEnabled ? "checked" : ""}`}
-          onClick={() => toggleBeepOnAlarm()}
+          className={`ios-switch ${isOn ? "checked" : ""}`}
+          onClick={() => toggleSound()}
         >
           <div className="ios-knob" />
         </div>
@@ -173,15 +154,13 @@ export const UIControls = forwardRef<NotificationController>((_, ref) => {
       <label className="toggleSwitch" style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexDirection: "column" }}>
         <span>Soft beep / Loud sound</span>
         <div
-          className={`ios-switch off-yellow ${loudAlarmEnabled ? "checked-red checked" : ""} ${beepOnAlarmEnabled ? "" : "disabled"}`}
-          onClick={() => toggleLoudAlarm()}
+          className={`ios-switch off-yellow ${isLoud ? "checked-red checked" : ""} ${isOn ? "" : "disabled"}`}
+          onClick={() => toggleLoudSound()}
         >
           <div className="ios-knob knob-equal-choices" />
         </div>
       </label>
     </Panel>
-
-      <AlarmAudio srcDataUri={loudAlarmEnabled ? '/alarm-loud.mp3' : '/alarm-beep-short.mp3'} ref={alarmRef} loop={true} volume={1.0} />
     </>
   );
 });

@@ -20,6 +20,7 @@ import { AppState, AppStateSlice } from "@components/AppStateSlice";
 import BuildId from "@components/BuildId";
 import ImageCacheLoader from "@components/ImageCacheLoader";
 import { UIControls, NotificationController } from "@components/UIControls";
+import AlarmSound from "@components/AlarmSound";
 import ParseUtils from "@src/ParseUtils";
 
 const AppView: React.FC = () => {
@@ -98,14 +99,6 @@ const AppView: React.FC = () => {
         }
     }, [appState.status.armStatus]); //priorStatus not included because change in status is a sufficient trigger
 
-    useEffect(() => {
-        if (alarmTriggered) {
-            notifRef.current?.playAlarmSound();
-        } else {
-            notifRef.current?.stopAlarmSound();
-        }
-    }, [alarmTriggered]);
-
     const scrollToTop = (elName: string) => {
         const el = document.getElementById(elName);
         if (el) {
@@ -154,7 +147,7 @@ const AppView: React.FC = () => {
                         <IndicatorPanel></IndicatorPanel>
                         <ButtonWithDrawer flexDirection="column" className={appState.status?.armStatus === 'ARMED' ? "alarm-state-on" : "alarm-state-off"} buttonText="Alarm Control"><ArmButtonList buttonMode={ArmButtonMode.SWITCH_AND_ENABLE_QUICKLIST}></ArmButtonList></ButtonWithDrawer>
                         <ButtonWithDrawer flexDirection="column" justifyContent="flex-start" buttonText="Advanced" disableinternalspacing={true} keepChildrenInDomOnClose={true}>
-                            {/* UIControls must always be rendered, as the local alarm sound and notifications depend on it. So both drawers around it keep their children when closed */}
+                            {/* UIControls must always be rendered, as notifications depend on it. So both drawers around it keep their children when closed */}
                             <ButtonWithDrawer flexDirection="column" buttonText="Special Functions"><SpecialFunctions></SpecialFunctions></ButtonWithDrawer>
                             <ButtonWithDrawer flexDirection="column" buttonText="Extended Alarm Profiles List"><ArmButtonList buttonMode={ArmButtonMode.SWITCH_AND_ENABLE}></ArmButtonList></ButtonWithDrawer>
                             <ButtonWithDrawer flexDirection="row" buttonText="UI & Alert Controls" keepChildrenInDomOnClose={true}><UIControls ref={notifRef}/></ButtonWithDrawer>
@@ -183,6 +176,7 @@ const AppView: React.FC = () => {
                     {/* starts closed on the loading and unavailable screens, and opening it there isn't remembered; the key makes it start over when the screen changes */}
                     <ButtonWithDrawer key={serviceAvailable ? "video" : "video-no-service"} flexDirection="row" buttonText="Security Video Stream" isOpen={serviceAvailable} startOnPress={true} rememberAs={serviceAvailable ? "security-video" : undefined}><SecurityVideos></SecurityVideos></ButtonWithDrawer>
                     <BuildId></BuildId>
+                    <AlarmSound isAlarm={alarmTriggered}></AlarmSound>
                 </div>
 
         </>

@@ -1,9 +1,9 @@
 // AlarmAudio.tsx
-import { forwardRef, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useImperativeHandle, useRef } from "react";
 
 export type AlarmAudioRef = {
   /** Call this once from a user gesture (click/tap) to satisfy autoplay rules */
-  unlock: () => Promise<void>;
+  unlock: () => void;
   /** Play (retrigger-safe). Works after unlock() */
   play: () => Promise<void>;
   /** Stop and rewind */
@@ -40,7 +40,7 @@ const AlarmAudio = forwardRef<AlarmAudioRef, AlarmAudioProps>(function AlarmAudi
     "data:audio/wav;base64,UklGRkQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQwAAAAAAP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AP8A/wD/AAAA"; // short beep; replace as needed
 
   const audioEl = useRef<HTMLAudioElement | null>(null);
-  const [unlocked, setUnlocked] = useState(false);
+  const unlocked = useRef(false); //not state, so play() works right after unlock()
 
   // Lazily init the audio element once
   const ensureAudio = () => {
@@ -56,30 +56,21 @@ const AlarmAudio = forwardRef<AlarmAudioRef, AlarmAudioProps>(function AlarmAudi
     } else {
       audioEl.current.loop = loop;
       audioEl.current.volume = volume;
-      if (srcDataUri && audioEl.current.src !== srcDataUri) {
+      if (srcDataUri && audioEl.current.getAttribute("src") !== srcDataUri) {
         audioEl.current.src = srcDataUri;
       }
     }
     return audioEl.current;
   };
 
-  async function unlock() {
-    //const el = ensureAudio();
-    try {
-      // A brief play/pause cycle from a user gesture “unlocks” audio
-    //   await el.play();
-    //   el.pause();
-    //   el.currentTime = 0;
-      setUnlocked(true);
-    } catch {
-      // Some environments may still block until another gesture
-      setUnlocked(false);
-      throw new Error("Autoplay unlock failed; try clicking again.");
-    }
+  //loading during a tap is enough to be allowed to play later, and is silent
+  function unlock() {
+    ensureAudio().load();
+    unlocked.current = true;
   }
 
   async function play() {
-    if (!unlocked) {
+    if (!unlocked.current) {
       // Optional: you could throw here instead; this keeps it silent if not unlocked.
       return;
     }
@@ -90,7 +81,8 @@ const AlarmAudio = forwardRef<AlarmAudioRef, AlarmAudioProps>(function AlarmAudi
   }
 
   function stop() {
-    const el = ensureAudio();
+    const el = audioEl.current;
+    if (!el) return;
     el.pause();
     el.currentTime = 0;
   }
@@ -105,7 +97,7 @@ const AlarmAudio = forwardRef<AlarmAudioRef, AlarmAudioProps>(function AlarmAudi
     play,
     stop,
     setLoop,
-    isUnlocked: () => unlocked
+    isUnlocked: () => unlocked.current
   }));
 
   // No visible UI—pure “audio service” component

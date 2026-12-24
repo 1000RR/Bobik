@@ -190,12 +190,6 @@ pre, .past-events { /*a stripe is as high as a line*/
 	word-spacing: 30px;
 }
 
-.icon.smtp-icon { /*profile names are longer than device names*/
-	max-width: 300px !important;
-	word-spacing: normal;
-	cursor: pointer;
-}
-
 .thin_round_border {
 	border: 1px;
     border-style: solid;
@@ -236,6 +230,109 @@ pre, .past-events { /*a stripe is as high as a line*/
 	right: auto;
 }
 
+.icon.mode-icon { /*a toggle among the alarms*/
+	color: var(--mode-color, white);
+	border-color: var(--mode-color, darkgrey);
+	word-spacing: normal;
+	cursor: pointer;
+}
+
+.mode-icon .device-id {
+	background-color: var(--mode-color, darkgrey);
+}
+
+.mode-icon-red { --mode-color: #ff5040; }
+.mode-icon-orange { --mode-color: #ff9320; }
+.mode-icon-yellow { --mode-color: #ffd91a; }
+.mode-icon-green { --mode-color: #45d862; }
+.mode-icon-blue { --mode-color: #55a5ff; }
+.mode-icon-violet { --mode-color: #c07bff; }
+.mode-icon-amber { --mode-color: #ffcc00; }
+
+.mode-icon-name { /*the longer the text, the higher up and smaller, as the circle narrows towards the caption*/
+	width: 6em;
+	margin-bottom: .35em;
+	line-height: 1.1;
+	white-space: pre-line;
+}
+
+.mode-icon-name.short {
+	font-size: .82em;
+}
+
+.mode-icon-name.medium {
+	width: 7em;
+	margin-bottom: .6em;
+	font-size: .7em;
+}
+
+.mode-icon-name.long {
+	width: 7.4em;
+	margin-bottom: .9em;
+	font-size: .62em;
+}
+
+.double-tap-panel.alarms-panel { /*the circles are spaced by useCircleLayout, and the line reaches the edges*/
+	padding: 0 !important;
+}
+
+.circle-row {
+	display: flex;
+	width: 100%;
+}
+
+.circle-group {
+	display: grid;
+	flex: none;
+	align-content: center;
+	row-gap: 20px;
+	position: relative;
+	padding-top: 24px; /*same as .double-tap-panel*/
+	padding-bottom: 24px;
+}
+
+.compact-panel .circle-group {
+	row-gap: 10px;
+	padding-top: 19px;
+	padding-bottom: 19px;
+}
+
+.circle-group-toggles::before { /*the line in the middle between alarms and toggles*/
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: -.5px;
+	width: 1px;
+	background-color: var(--background);
+}
+
+.circle-group-header {
+	display: flex;
+	justify-content: space-between;
+	gap: 3px;
+	position: absolute;
+	top: 0;
+	left: 5px;
+	right: 5px;
+	white-space: nowrap;
+}
+
+@media (max-width: 380px) { /*so that the alarm duration isn't cut off*/
+	.circle-group-header {
+		right: 1px;
+	}
+}
+
+.circle-group-header > :last-child { /*cut off instead of crossing the line*/
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.circle-cell {
+	width: 100%;
+}
+
 .roundedCorners {
 	border-radius: 5px;
 }
@@ -258,42 +355,6 @@ pre, .past-events { /*a stripe is as high as a line*/
   width: inherit;
   text-align: center;
   position: relative;
-}
-
-.smtp-icon-red {
-	color: #ff5040;
-	background-color: #550c06;
-	border-color: #ff5040;
-}
-
-.smtp-icon-orange {
-	color: #ff9320;
-	background-color: #4a2600;
-	border-color: #ff9320;
-}
-
-.smtp-icon-yellow {
-	color: #ffd91a;
-	background-color: #443900;
-	border-color: #ffd91a;
-}
-
-.smtp-icon-green {
-	color: #45d862;
-	background-color: #0b3a17;
-	border-color: #45d862;
-}
-
-.smtp-icon-blue {
-	color: #55a5ff;
-	background-color: #0b2450;
-	border-color: #55a5ff;
-}
-
-.smtp-icon-violet {
-	color: #c07bff;
-	background-color: #32104f;
-	border-color: #c07bff;
 }
 
 .highlight_green {
@@ -462,7 +523,8 @@ pre, .past-events { /*a stripe is as high as a line*/
     to {filter: invert(1)}
 }
 
-.blinkingTransitions {
+.blinkingTransitions,
+.blinkingTransitions .circle-group-toggles::before { /*the line has the page's color*/
     animation-name: blink;
     animation-duration: .2s;
     animation-iteration-count: infinite;
@@ -973,10 +1035,6 @@ img {
 		zoom: 0.5; /*sizes below are before zoom*/
 		font-size: 25px;
 	}
-
-	.icon.smtp-icon { /*as wide as at full size*/
-		max-width: 600px !important;
-	}
 }
 
 @media only screen and (min-device-width: 320px) and (max-device-width: 430px) and (-webkit-device-pixel-ratio: 2),  /*SE (1st gen), SE (2nd gen), SE (3rd gen), 6, 6s, 7, 8, XR, 11*/
@@ -1111,17 +1169,5 @@ img {
 			min-width: 10em; /*keeps the text beside it from moving as the digits change*/
 			white-space: nowrap;
 		}
-	}
-
-	.icon.smtp-icon {
-		max-width: 240px !important;
-	}
-
-	.compact-panel .icon.smtp-icon {
-		max-width: 480px !important;
-	}
-
-	.compact-panel .smtp-icon .smtp-icon-label {
-		font-size: 20px;
 	}
 }

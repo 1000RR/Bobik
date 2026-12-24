@@ -7,7 +7,7 @@ import Button from "./Button";
 import { emitChangeSmtpProfileEvent } from "@src/WebSocketService";
 
 const SmtpProfileList: React.FC = () => {
-    const { smtpProfile, smtpProfiles, smtpError } = useSelector((state: AppStateSlice) => state.appState.status);
+    const { smtpProfile, smtpProfiles, smtpBatchSeconds, smtpError } = useSelector((state: AppStateSlice) => state.appState.status);
 
     return (
         <Panel flexDirection="column" alignItems="center" rowGap={"5px"} padding={"10px 5px 10px 5px"}>
@@ -19,6 +19,7 @@ const SmtpProfileList: React.FC = () => {
                 ))}
                 {!smtpProfiles && <div>Email alerts unavailable</div>}
             </Panel>
+            {smtpProfiles && <div>Event collation period: {smtpBatchSeconds} sec</div>}
             {smtpError && <div>Email not working: {smtpError}</div>}
         </Panel>
     );

@@ -1,4 +1,4 @@
-import { createSlice } from '@reduxjs/toolkit'
+import { createSlice, PayloadAction } from '@reduxjs/toolkit'
 
 export type AlarmProfile = {
     index: number;
@@ -37,6 +37,11 @@ export type StatusResponse = {
     smtpError?: string | null;
 }
 
+export type LocalSound = { //what this device plays during an alarm
+    isOn: boolean;
+    isLoud: boolean; //remembered while off
+}
+
 export interface AppState {
     priorStatus: StatusResponse | null
     status: StatusResponse;
@@ -44,6 +49,7 @@ export interface AppState {
     isConnected: boolean;
     isError: boolean;
     isLoaded: boolean;
+    localSound: LocalSound;
 }
 
 export type AppStateSlice = {
@@ -74,7 +80,8 @@ const initialState: AppState = {
   },
   isConnected: false,
   isError: false,
-  isLoaded: false
+  isLoaded: false,
+  localSound: { isOn: false, isLoud: false }
 };
 
 export const AppStateSlice = createSlice({
@@ -100,11 +107,14 @@ export const AppStateSlice = createSlice({
     },
     setIsLoaded: (state, action) => {
       state.isLoaded = action.payload
+    },
+    setLocalSound: (state, action: PayloadAction<LocalSound>) => {
+      state.localSound = action.payload
     }
   },
 })
 
 // Action creators are generated for each case reducer function
-export const { setStatus, setAlarmProfiles, setIsConnected, setIsError, setIsLoaded } = AppStateSlice.actions
+export const { setStatus, setAlarmProfiles, setIsConnected, setIsError, setIsLoaded, setLocalSound } = AppStateSlice.actions
 
 export default AppStateSlice.reducer

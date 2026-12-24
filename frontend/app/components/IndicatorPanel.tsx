@@ -2,12 +2,13 @@
 /* eslint-disable @next/next/no-img-element */
 import React, { useRef, useState } from "react";
 import Panel from "@components/Panel"
-import { useSelector } from "react-redux";
-import { AlarmProfilesResponse, AppStateSlice, StatusResponse } from "./AppStateSlice";
+import { useDispatch, useSelector } from "react-redux";
+import { AlarmProfilesResponse, AppStateSlice, setLocalSound, StatusResponse } from "./AppStateSlice";
 import { emitChangeSmtpProfileEvent, emitGarageDoorToggleEvent } from "@src/WebSocketService";
 import Image from "next/image";
 import ParseUtils from "@src/ParseUtils";
 import { togglePanel, useIsPanelCompact } from "@components/useCompactPanels";
+import { useCircleLayout } from "@components/useCircleLayout";
 
 export type DeviceDescriptor = {
     id: string,
@@ -230,30 +231,56 @@ const AlarmsPanel: React.FC<{
             });
         }
     });
-    
-    return (<DoubleTapPanel name="alarms" className={className}>
-        <div className={"no_select"} style={{zIndex: 1, position: "absolute", top: 0, left: 5}}>{`${deviceList.length} alarms`}</div>
-        <div className={"no_select"} style={{zIndex: 1, position: "absolute", top: 0, right: 5}}>{Number.isInteger(myAlarmProfile?.alarmTimeLengthSec) ? (myAlarmProfile?.alarmTimeLengthSec > 0 ? `Alarms occur for ${myAlarmProfile?.alarmTimeLengthSec} sec` : 'alarms will sound while triggered') : ''}</div>
-        {deviceList.map((alarmElement, index) => (
-            <div key={index} id={alarmElement.id} className={(alarmElement.triggered ? " invertTransitions " : "") + " thin_round_border status_icon_container_layout lower_opacity icon alarm-icon lowlight_gray" + (alarmElement.enabled ? " highlight_green " : "") + (alarmElement.missing ? " highlight_red " : "") + " noselect"} >
-                 <div className={`alarm-icon-name ${alarmElement.name.split(" ").length > 3 ? "long" : ""}`}>{alarmElement.name}</div>
-                 <RequiredIcon required={!!myAlarmProfile?.missingDevicesThatTriggerAlarm?.includes(alarmElement.id)}/>
-	         <DeviceId MyId={alarmElement.id}/>
-	    </div>
-        ))}
+
+    const hasEmail = useSelector((state: AppStateSlice) => !!state.appState.status.smtpProfiles); //not if the email plugin failed to load
+    const isCompact = useIsPanelCompact("alarms");
+    const { rowRef, circleRef, alarmsStyle, togglesStyle } = useCircleLayout(deviceList.length, hasEmail ? 2 : 1, isCompact ? 3.5 : 6);
+
+    return (<DoubleTapPanel name="alarms" className={`alarms-panel ${className ?? ""}`}>
+        <div ref={rowRef} className="circle-row">
+            <div className="circle-group" style={alarmsStyle}>
+                <div className="circle-group-header no_select">
+                    <div>{`${deviceList.length} alarms`}</div>
+                    <div>{Number.isInteger(myAlarmProfile?.alarmTimeLengthSec) ? (myAlarmProfile?.alarmTimeLengthSec > 0 ? `Alarm duration: ${myAlarmProfile?.alarmTimeLengthSec} sec` : 'Alarms while triggered') : ''}</div>
+                </div>
+                {deviceList.map((alarmElement, index) => (
+                    <div key={index} className="circle-cell">
+                        <div id={alarmElement.id} className={(alarmElement.triggered ? " invertTransitions " : "") + " thin_round_border status_icon_container_layout lower_opacity icon alarm-icon lowlight_gray" + (alarmElement.enabled ? " highlight_green " : "") + (alarmElement.missing ? " highlight_red " : "") + " noselect"} >
+                            <div className={`alarm-icon-name ${alarmElement.name.split(" ").length > 3 ? "long" : ""}`}>{alarmElement.name}</div>
+                            <RequiredIcon required={!!myAlarmProfile?.missingDevicesThatTriggerAlarm?.includes(alarmElement.id)}/>
+                            <DeviceId MyId={alarmElement.id}/>
+                        </div>
+                    </div>
+                ))}
+            </div>
+            <div className="circle-group circle-group-toggles" style={togglesStyle}>
+                {hasEmail && <div className="circle-cell"><EmailIcon/></div>}
+                <div ref={circleRef} className="circle-cell"><PingIcon/></div>
+            </div>
+        </div>
     </DoubleTapPanel>);
 };
 
-const SmtpPanel: React.FC<{
-    className?: string
-}> = ({ className }) => {
-    const { smtpProfile, smtpProfiles, smtpBatchSeconds } = useSelector((state: AppStateSlice) => state.appState.status);
+//A circle like those of the alarms, that switches to the next mode when tapped
+const ModeIcon: React.FC<{
+    mode: string,
+    caption: string,
+    color?: string, //none: off
+    title: string,
+    onClick: React.MouseEventHandler<HTMLDivElement>
+}> = ({ mode, caption, color, title, onClick }) => {
+    const size = mode.length > 50 ? "long" : mode.length > 35 ? "medium" : mode.length > 25 ? "short" : "";
+    return (
+        <div onClick={onClick} title={title} className={`thin_round_border status_icon_container_layout lower_opacity icon alarm-icon mode-icon noselect ${color ? `mode-icon-${color}` : "lowlight_gray"}`}>
+            <div className={`mode-icon-name ${size}`}>{mode.replace(": ", ":\n")}</div>
+            <div className="device-id">{caption}</div>
+        </div>
+    );
+};
+
+const EmailIcon: React.FC = () => {
+    const { smtpProfile, smtpProfiles = [] } = useSelector((state: AppStateSlice) => state.appState.status);
     const lastPicked = useRef({ profile: "", time: -Infinity });
-
-    if (!smtpProfiles) //email plugin failed to load
-        return null;
-
-    const color = getSmtpColor(smtpProfile ?? "Off", smtpProfiles);
 
     const nextProfileHandler = function(e: React.MouseEvent<HTMLDivElement>) {
         //quick taps continue from the last pick, as the controller may not have reported it yet
@@ -264,13 +291,21 @@ const SmtpPanel: React.FC<{
         emitChangeSmtpProfileEvent(next);
     };
 
-    return (<DoubleTapPanel name="smtp" className={className}>
-        <div className={"no_select"} style={{zIndex: 1, position: "absolute", top: 0, left: 5}}>E-mail Alerting</div>
-        <div className={"no_select"} style={{zIndex: 1, position: "absolute", top: 0, right: 5}}>{`Event collation period: ${smtpBatchSeconds} sec`}</div>
-        <div onClick={nextProfileHandler} title="Tap to switch to the next e-mail profile" className={`thin_round_border status_icon_container_layout icon smtp-icon noselect ${color ? `smtp-icon-${color}` : "lower_opacity lowlight_gray"}`}>
-            <div className="smtp-icon-label">{smtpProfile}</div>
-        </div>
-    </DoubleTapPanel>);
+    return <ModeIcon mode={smtpProfile ?? ""} caption="E-mail" color={getSmtpColor(smtpProfile ?? "Off", smtpProfiles)}
+        title="Tap to switch to the next e-mail profile" onClick={nextProfileHandler}/>;
+};
+
+const PingIcon: React.FC = () => {
+    const { isOn, isLoud } = useSelector((state: AppStateSlice) => state.appState.localSound);
+    const dispatch = useDispatch();
+
+    //off, quiet, loud
+    const nextSoundHandler = () => {
+        dispatch(setLocalSound({ isOn: !isOn || !isLoud, isLoud: isOn && !isLoud }));
+    };
+
+    return <ModeIcon mode={`Local Ping\n${!isOn ? "Off" : isLoud ? "Loud" : "Quiet"}`} caption="Ping" color={!isOn ? undefined : isLoud ? "red" : "amber"}
+        title="Tap to switch the sound this device makes during an alarm" onClick={nextSoundHandler}/>;
 };
 
 const IndicatorPanel: React.FC<{
@@ -280,7 +315,6 @@ const IndicatorPanel: React.FC<{
         <Panel padding="10px 10px 0px 10px" gap="10px" rowGap="10px" hidebackground={true} className={className}>
              <SensorsPanel></SensorsPanel>
              <AlarmsPanel></AlarmsPanel>
-             <SmtpPanel></SmtpPanel>
         </Panel>
     );
 };
