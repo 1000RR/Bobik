@@ -8,6 +8,7 @@ import GarageDoorButton from "@/app/components/GarageDoorButton";
 import ArmButtonList, { ArmButtonMode } from "@components/ArmButtonList";
 import SmtpProfileList from "@components/SmtpProfileList";
 import SpecialFunctions from "@components/SpecialFunctions";
+import PastEvents from "@components/PastEvents";
 import TopPanelSpacer from "@components/TopPanelSpacer";
 import SecurityVideos from "@components/SecurityVideos";
 import { useForgivingTaps } from "@components/useForgivingTaps";
@@ -166,11 +167,7 @@ const AppView: React.FC = () => {
                                 <pre id="statusContainer" className="dimmable">{JSON.stringify(appState.status, null, 2)}</pre>
                             </ButtonWithDrawer>
                             <ButtonWithDrawer flexDirection="column" justifyContent="flex-start" buttonText="Past Events" containsScrollable>
-                                <div className="scroll-btns">
-                                    <Button onClick={() => {scrollToBottom("eventsContainer")}} className="scroll-btn">Bottom</Button>
-                                    <Button onClick={() => {scrollToTop("eventsContainer")}} className="scroll-btn">Top</Button>
-                                </div>
-                                <pre id="eventsContainer" className="dimmable">{JSON.stringify(appState.pastEvents, null, 2)}</pre>
+                                <PastEvents></PastEvents>
                             </ButtonWithDrawer>
                             <ButtonWithDrawer flexDirection="column" justifyContent="flex-start" buttonText="Profile Definitions" containsScrollable>
                                 <div className="scroll-btns">

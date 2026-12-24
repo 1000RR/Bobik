@@ -11,6 +11,7 @@ import re
 #import debugpy
 import alarmstate
 from alarmconstants import *
+from eventlog import FILE_NAME as EVENT_LOG_FILE_NAME, EventLog
 from paths import config_path, state_path
 
 # DEBUGGER debugpy
@@ -24,8 +25,6 @@ SOUNDS_DIR_PREFIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "so
 
 armed = False  # initial condition
 alarmed = False
-pastEvents = []
-prev_pastEvents = [];
 prev_status = {};
 memberDevices = {}  # map of {string hex id:{properties}}
 exceptMissingDevices = {hex(DENON_ID): True}
@@ -63,6 +62,7 @@ alwaysKeepOnSet = {
     "0x50",
 }  # set of devices to always keep powered on (active). This should be limited to non-emitting sensors. #TODO: removing this logic inhibited the intended operation of the garage door sensor when disarmed. It makes sense to always have non-relay devices transmitting and not respond to base power commands, with base filtering the.
 ALARM_STATE_PATH = state_path(alarmstate.FILE_NAME)
+eventLog = EventLog(state_path(EVENT_LOG_FILE_NAME))
 saveMemberDevicesEverySec = 5  # new devices are saved together, as writing to an SD card is slow
 memberDevicesNeedToBeSaved = False
 lastSavedAlarmStateSec = 0
@@ -237,8 +237,8 @@ def applySmtpProfileOfAlarmProfile(profile):
 
 
 def addEvent(event):
-    global pastEvents
-    pastEvents.append(event);
+    print(f"EVENT: {event}")
+    eventLog.add(event["event"], addDeviceNames(event["trigger"]))
     if smtpNotifier:
         # ARMED is logged just before the state flips, FINISHED ALARM possibly just after it
         smtpNotifier.log_event(
@@ -744,9 +744,7 @@ def exitSteps():
         [HOME_BASE_ID, BROADCAST_ID, SENSOR_POWER_OFF_COMMAND, DEVICE_TYPE_HOMEBASE]
     )  # all devices off (broadcast)
 
-    print("\nPAST EVENTS LIST FOLLOWS:")
-    for line in pastEvents:
-        print(f"\t{line}")
+    eventLog.flush(timeout=3)
 
 
 def arrayToString(array):
@@ -945,12 +943,6 @@ def generateStatusJsonString():
     return json.dumps(outgoingMessageDict)
 
 
-def generatePastEventsJsonString():
-    outgoingMessage = '{"pastEvents": ' + str(pastEvents).replace("'", '"')
-    outgoingMessage += "}"
-    return outgoingMessage
-
-
 def stopAlarm(trigger = "unspecified"):
     global alarmed
     global lastAlarmTime
@@ -978,7 +970,6 @@ def run(webserver_message_queue):
     global smtpNotifier
     global currentlyTriggeredDevices
     global everTriggeredWithinAlarmCycle
-    global prev_pastEvents
     global alarmed
     global lastAlarmTime
     global shouldSendDebugMessage
@@ -1049,7 +1040,6 @@ def run(webserver_message_queue):
                         message["request"].split("SET-SMTP-PROFILE-", 1)[1]
                     )
             elif message["request"] == "GET-ALARM-PROFILES":
-                prev_pastEvents = generateProfilesJsonString()
                 message["responseQueue"].put(
                     {"response": generateProfilesJsonString(), "web_request_id": message["web_request_id"]}
                 )
@@ -1083,10 +1073,6 @@ def run(webserver_message_queue):
                 sendcan(message["request"].split("CAN-SINGLE-SEND-")[1], False)
             elif message["request"] == "CAN-STOP-SENDING":
                 stopsendingcan()
-            elif message["request"] == "GET-PAST-EVENTS":
-                message["responseQueue"].put(
-                    {"response": generatePastEventsJsonString(), "web_request_id": message["web_request_id"]}
-                )
 
         if not line:
             continue  # nothing on CAN -> repeat while loop (since web server message is already taken care of above)
@@ -1282,7 +1268,6 @@ def clearOldData():
     global missingDevicesInCurrentArmCycle
     global everMissingDevices
     global currentlyMissingDevices
-    global pastEvents
     global memberDevicesNeedToBeSaved
 
     everTriggeredWithinAlarmCycle = {}
@@ -1291,7 +1276,7 @@ def clearOldData():
     missingDevicesInCurrentArmCycle = {}
     everMissingDevices = {}
     currentlyMissingDevices = []
-    pastEvents = []
+    eventLog.clear()
     resetMemberDevices()
     memberDevicesNeedToBeSaved = True
 

@@ -119,6 +119,8 @@ async def connect(sid, environ, auth=None):
     global new_client_exists
     global state_task
 
+    if alarm.eventLog.on_change is None:
+        sendEventChanges(asyncio.get_running_loop())
     client_count += 1
     new_client_exists = True
     print("Client connected")
@@ -138,19 +140,19 @@ async def disconnect(sid):
     print("Disconnected")
 
 
-@sio.on("getPastEvents")
-async def getPastEvents(sid, message):
-    response = await requestAlarmResponse(
-        "GET-PAST-EVENTS", getClientIp(sio.get_environ(sid) or {})
-    )
-    await sio.emit("postPastEvents", {"message": json.loads(response)}, to=sid)
+# the answer goes back as the acknowledgement. New events are sent to everyone by sendEventChanges
+@sio.on("getEvents")
+async def getEvents(sid, message):
+    before = message.get("before")
+    if before is not None and type(before) is not int:
+        return {"error": "before must be an id"}
+    return await asyncio.to_thread(alarm.eventLog.page, before, message.get("includeCleared") is True)
 
 
 @sio.on("getStatus")
 async def getStatus(sid, message):
     await sendStateConditionally(
         "force-update-status",
-        "force-update-past-events",
         getClientIp(sio.get_environ(sid) or {}),
     )
 
@@ -235,36 +237,34 @@ async def setSmtpProfile(sid, message):
 
 async def updateStateTask():
     last_status_str = ""
-    last_past_events_str = ""
     while client_count:
-        last_status_str, last_past_events_str = await sendStateConditionally(
+        last_status_str = await sendStateConditionally(
             last_status_str,
-            last_past_events_str,
             INTERNAL_REQUEST_IP,
         )
         await asyncio.sleep(1)
 
 
-async def sendStateConditionally(last_status_str, last_past_events_str, ip):
+async def sendStateConditionally(last_status_str, ip):
     global new_client_exists
 
     statusResponse = await requestAlarmResponse("ALARM-STATUS", ip)
     statusJsonData = json.loads(statusResponse)
     statusJsonData["sslCertExpiry"] = CERT_EXPIRY_DATE
 
-    pastEventsResponse = await requestAlarmResponse("GET-PAST-EVENTS", ip)
-    pastEventsJsonData = json.loads(pastEventsResponse)
-
     if statusResponse != last_status_str or new_client_exists:
         print("Sending status update to connected clients")
         await sio.emit("postStatus", {"message": statusJsonData})
 
-    if pastEventsResponse != last_past_events_str or new_client_exists:
-        print("Sending pastEvents update to connected clients")
-        await sio.emit("postPastEvents", {"message": pastEventsJsonData})
-
     new_client_exists = False
-    return statusResponse, pastEventsResponse
+    return statusResponse
+
+
+def sendEventChanges(loop):
+    """Sends new and cleared events to all clients as soon as they are written."""
+    def send(changes):  # called from the thread of the event log
+        asyncio.run_coroutine_threadsafe(sio.emit("postEventChanges", {"message": changes}), loop)
+    alarm.eventLog.on_change = send
 
 
 def runAlarm():
@@ -275,6 +275,7 @@ def runAlarm():
         traceback.print_exc()
     print(">>>>THE ALARM STOPPED. RESTARTING ONCE THE SERIAL PORT WORKS", flush=True)
     alarm.ser.close()
+    alarm.eventLog.flush(timeout=3)
     while True:
         time.sleep(5)
         try:

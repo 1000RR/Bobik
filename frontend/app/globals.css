@@ -557,6 +557,93 @@ pre {
 	opacity: 1;
 }
 
+.show-cleared {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	margin-left: 10px;
+	font-size: 16px;
+	cursor: pointer;
+}
+
+.show-cleared input {
+	width: 22px;
+	height: 22px;
+	margin-right: 6px;
+}
+
+.past-events-box { /*holds the button that lies over the list*/
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	width: 100%;
+	min-height: 0;
+}
+
+.past-events {
+	position: relative; /*the rows are measured from here*/
+	min-height: 100px;
+	overflow-x: hidden;
+	overflow-y: auto;
+	overflow-anchor: none; /*PastEvents.tsx does it, for Safari too*/
+	overscroll-behavior: none;
+	border-radius: 5px;
+	background: #ffffe0;
+	color: black;
+}
+
+.past-event {
+	padding: 4px 8px;
+	border-bottom: 1px solid #e6e2b0;
+	font-size: 15px;
+	line-height: 20px;
+	overflow-wrap: break-word;
+}
+
+.past-event > span {
+	margin-right: 12px;
+}
+
+.past-event-time {
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+
+.past-event-name {
+	font-weight: bold;
+}
+
+.past-event.cleared {
+	background: #eceade;
+	color: #6b6b6b;
+}
+
+.past-event.cleared .past-event-name {
+	font-weight: normal;
+}
+
+.past-events-note {
+	flex-shrink: 0;
+	width: 100%;
+	padding: 8px;
+	border-radius: 5px;
+	background: #ffcc00;
+	color: black;
+	text-align: center;
+}
+
+.new-events-btn {
+	position: absolute;
+	right: 20px;
+	bottom: 12px;
+	padding: 8px 16px;
+	border-radius: 20px;
+	background: #007BFF;
+	color: #fff;
+	font-size: 16px;
+	box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+
 .required-icon {
 	position: absolute;
 	scale: 0.5;

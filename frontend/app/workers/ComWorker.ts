@@ -10,9 +10,11 @@ export type ComWorkerAPI = {
 		_errorHandlerFunction: (data: Error) => void,
 		_connectHandlerFunction: () => void ): void;
 	emitEvent(_eventName: string, _data: object): void;
+	request(_eventName: string, _data: object): Promise<unknown>;
 };
 /*eslint-enable @typescript-eslint/no-explicit-any*/
 let socket: Socket | null = null;
+const REQUEST_TIMEOUT_MSEC = 10000;
 
 const api: ComWorkerAPI = {
 	setupWebSockets(eventNames, handlerFunction, errorHandlerFunction, connectHandlerFunction): void {
@@ -42,6 +44,11 @@ const api: ComWorkerAPI = {
 	},
 	emitEvent(eventName, data): void {
 		socket?.emit(eventName, data);
+	},
+	//resolves with the answer of the server
+	request(eventName, data): Promise<unknown> {
+		if (!socket) return Promise.reject(new Error('Not connected yet'));
+		return socket.timeout(REQUEST_TIMEOUT_MSEC).emitWithAck(eventName, data);
 	}
 };
 

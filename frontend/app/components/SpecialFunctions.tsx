@@ -3,8 +3,6 @@ import React, { MouseEventHandler } from "react";
 import Button from "./Button";
 import { emitClearDataEvent, emitTestAlarmEvent, emitGetAttentionEvent, emitSendSpecialOnce, emitSendSpecialRepeatedly, emitStopSendingSpecial } from "@src/WebSocketService";
 import Panel from "./Panel";
-import { setPastEvents } from "./AppStateSlice";
-import { useDispatch } from "react-redux";
 
 const testAlarmsHandler : MouseEventHandler<HTMLButtonElement> = function() {
     emitTestAlarmEvent();
@@ -37,13 +35,8 @@ const SpecialFunctions: React.FC<{
     className?: string
 }> = ({ className }) => {
     const clearDataHandler : MouseEventHandler<HTMLButtonElement> = function() {
-        dispatch(setPastEvents({ //clear past events in model immediately (UI will reflect this)
-            pastEvents: []
-        }));
         emitClearDataEvent();
     };
-
-    const dispatch = useDispatch();
 
     return (
         <>

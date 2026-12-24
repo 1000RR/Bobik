@@ -11,7 +11,7 @@ private or editable stay in these folders, which are mounted. All but the code a
 | `controller/config/` | alarm profiles, CORS list, server config, `smtp-config.json`, `gmail-token.json` |
 | `controller/` | the controller's code |
 | `frontend/out/` | the UI, made by `./build.sh` |
-| `controller/state/` | written by the controller: armed state, selected e-mail profile |
+| `controller/state/` | written by the controller: armed state, selected e-mail profile, past events (`events.db`) |
 
 The controller gets to see only `bobik-cert.pem` from `certs/`, to show when it expires.
 

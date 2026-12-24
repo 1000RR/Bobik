@@ -1,10 +1,39 @@
 import * as Comlink from "comlink";
 import { ComWorkerAPI } from "@/app/workers/ComWorker";
-import { setStatus, setPastEvents, setAlarmProfiles, setIsConnected, setIsError, setIsLoaded } from "@components/AppStateSlice";
+import { setStatus, setAlarmProfiles, setIsConnected, setIsError, setIsLoaded } from "@components/AppStateSlice";
 
 let comAPI: Comlink.Remote<ComWorkerAPI> | null = null;
 let lastClickTime: EpochTimeStamp = 0;
 const timeout: number = 2500;
+
+export type LoggedEvent = {
+	id: number; //rises with each event
+	at: number; //seconds since 1970
+	event: string;
+	source: string;
+	clearedAt: number | null;
+}
+
+export type EventPage = {
+	events: LoggedEvent[]; //oldest first
+	more: boolean; //there are older ones
+	saved: boolean; //false: the controller can't write them to its storage
+}
+
+export type EventChanges = {
+	events: LoggedEvent[]; //the new ones
+	saved: boolean;
+	clearedThrough?: number; //all up to this id were cleared
+	clearedAt?: number;
+}
+
+/* eslint-disable no-unused-vars */
+type EventListener = {
+	onChanges: (changes: EventChanges) => void,
+	onConnect: () => void
+}
+/* eslint-enable no-unused-vars */
+const eventListeners = new Set<EventListener>();
 
 // eslint-disable-next-line no-unused-vars, @typescript-eslint/no-explicit-any
 export const initializeWebSocket = (dispatch: (action: any) => void) => {
@@ -17,9 +46,8 @@ export const initializeWebSocket = (dispatch: (action: any) => void) => {
 	dispatch(setIsLoaded(true));
   };
 
-  const pastEventsHandler = (message: object): void => {
-	console.log("Received past events update");
-	dispatch(setPastEvents(message));
+  const eventChangesHandler = (message: object): void => {
+	eventListeners.forEach((listener) => listener.onChanges(message as EventChanges));
   };
 
   const alarmProfilesHandler = (message: object): void => {
@@ -30,7 +58,7 @@ export const initializeWebSocket = (dispatch: (action: any) => void) => {
   // eslint-disable-next-line no-unused-vars
   const handlerMappings: Record<string, (data: object) => void> = {
 	'postStatus': statusHandler,
-	'postPastEvents': pastEventsHandler,
+	'postEventChanges': eventChangesHandler,
 	'postAlarmProfiles': alarmProfilesHandler
   };
 
@@ -50,6 +78,7 @@ export const initializeWebSocket = (dispatch: (action: any) => void) => {
 
   const socketIOConnectHandler = (): void => {
 	dispatch(setIsConnected(true));
+	eventListeners.forEach((listener) => listener.onConnect());
   };
 
   comAPI.setupWebSockets(
@@ -62,6 +91,22 @@ export const initializeWebSocket = (dispatch: (action: any) => void) => {
   return () => {
 	worker.terminate();
   };
+};
+
+/** Calls onChanges for new and cleared events, and onConnect when some may have been missed. Returns how to stop. */
+// eslint-disable-next-line no-unused-vars
+export const onEventChanges = (onChanges: (changes: EventChanges) => void, onConnect: () => void) => {
+  const listener = { onChanges, onConnect };
+  eventListeners.add(listener);
+  return () => {
+	eventListeners.delete(listener);
+  };
+};
+
+/** The latest events before the one with this id, or the latest of all */
+export const getEvents = async (before: number | null, includeCleared: boolean): Promise<EventPage> => {
+  if (!comAPI) throw new Error("Not connected yet");
+  return await comAPI.request('getEvents', {before, includeCleared}) as EventPage;
 };
 
 export const emitGarageDoorToggleEvent = () => {

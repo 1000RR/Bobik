@@ -2,7 +2,7 @@
 
 Speaks the same Socket.IO events as controller/server.py, over plain HTTP on localhost.
 Arm, disarm, profile, email profile, garage door and clear-data change in-memory state; every other
-button is only recorded as a past event.
+button is only recorded as a past event. The past events start with a few hundred made-up ones.
 
     npm run fake-server   # this file
     npm run dev:fake      # the UI, pointed at it
@@ -16,6 +16,8 @@ import asyncio
 import io
 import json
 import sys
+import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -29,6 +31,7 @@ PORT = 8080
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(CONTROLLER))
 from alarmconstants import DEVICE_DICTIONARY, GARAGE_DOOR_SENSOR_ID, SMTP_PROFILES  # noqa: E402
+from eventlog import EventLog  # noqa: E402
 from plugins.smtp.plugin import is_known_profile_id, load_batch_seconds, load_profile_ids  # noqa: E402
 
 config = json.loads((CONTROLLER / "config" / "alarmProfiles.json").read_text())
@@ -40,7 +43,26 @@ devices = {
 }
 
 state = {"armed": False, "profile": 0, "garage_open": False, "smtp": SMTP_PROFILES[0]["name"]}
-past_events = []
+event_log_folder = tempfile.TemporaryDirectory()
+event_log = EventLog(str(Path(event_log_folder.name) / "events.db"))
+
+
+def add_made_up_events():
+    names = [name.split("|")[1].strip() + " " + id for id, name in devices.items()]
+    now = time.time()
+    for number in range(320):
+        event, source = [
+            ("SENSOR TRIGGERED WITH NO ALARM", names[number // 4 % len(names)]),
+            ("SENSOR TRIGGER STOPPED", names[number // 4 % len(names)]),
+            ("ARMED", "FAKE SERVER"),
+            ("DISARMED", "FAKE SERVER"),
+        ][number % 4]
+        event_log.add(event, source, at=now - (320 - number) * 1000)
+        if number == 119:
+            event_log.clear()
+
+
+add_made_up_events()
 
 # Logs invalid batch times, as the real server does. No email is sent from here.
 smtp_batch_seconds = load_batch_seconds(SMTP_PROFILES, CONTROLLER / "config" / "smtp-config.json")
@@ -148,20 +170,32 @@ def status():
 
 async def publish(to=None):
     await sio.emit("postStatus", {"message": status()}, to=to)
-    await sio.emit("postPastEvents", {"message": {"pastEvents": past_events}}, to=to)
+
+
+def send_event_changes(loop):
+    def send(changes):
+        asyncio.run_coroutine_threadsafe(sio.emit("postEventChanges", {"message": changes}), loop)
+    event_log.on_change = send
 
 
 async def record(event):
     print(event, flush=True)
-    past_events.append(
-        {"event": event, "time": datetime.now().strftime("%c"), "trigger": "FAKE SERVER"}
-    )
+    event_log.add(event, "FAKE SERVER")
     await publish()
 
 
 @sio.event
 async def connect(sid, environ, auth=None):
     print("Client connected", flush=True)
+    if event_log.on_change is None:
+        send_event_changes(asyncio.get_running_loop())
+
+
+@sio.on("getEvents")
+async def get_events(sid, message):
+    return await asyncio.to_thread(
+        event_log.page, message.get("before"), message.get("includeCleared") is True
+    )
 
 
 @sio.on("getAlarmProfiles")
@@ -208,8 +242,7 @@ async def toggle_garage_door(sid, message=None):
 @sio.on("clearOldData")
 async def clear_old_data(sid, message=None):
     print("CLEAR DATA", flush=True)
-    past_events.clear()
-    await publish()
+    event_log.clear()
 
 
 # alarmSoundOn, checkPhones, cansendsingle, cansendrepeatedly, canstopsending

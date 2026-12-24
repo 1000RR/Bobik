@@ -1,16 +1,5 @@
 import { createSlice } from '@reduxjs/toolkit'
 
-export type PastEvent = {
-    event: string;
-    time: string;
-    trigger?: string;
-    method?: string;
-}
-
-export type PastEventsResponse = {
-    pastEvents: PastEvent[];
-}
-
 export type AlarmProfile = {
     index: number;
     name: string;
@@ -51,7 +40,6 @@ export type StatusResponse = {
 export interface AppState {
     priorStatus: StatusResponse | null
     status: StatusResponse;
-    pastEvents: PastEventsResponse;
     alarmProfiles: AlarmProfilesResponse;
     isConnected: boolean;
     isError: boolean;
@@ -81,9 +69,6 @@ const initialState: AppState = {
     memberDevicesReadable: [],
     quickSetAlarmProfiles: []
   },
-  pastEvents: {
-    pastEvents: []
-  },
   alarmProfiles: {
     profiles: []
   },
@@ -100,9 +85,6 @@ export const AppStateSlice = createSlice({
       state.priorStatus = state.status
       state.status = action.payload
     },
-    setPastEvents: (state, action) => {
-      state.pastEvents = action.payload
-    },
     setAlarmProfiles: (state, action) => {
       state.alarmProfiles = action.payload
     },
@@ -114,7 +96,6 @@ export const AppStateSlice = createSlice({
       if (action.payload === true) { //reset state on error/disconnect
         state.priorStatus = state.status;
         state.status = initialState.status;
-        state.pastEvents = initialState.pastEvents;
       }
     },
     setIsLoaded: (state, action) => {
@@ -124,6 +105,6 @@ export const AppStateSlice = createSlice({
 })
 
 // Action creators are generated for each case reducer function
-export const { setStatus, setPastEvents, setAlarmProfiles, setIsConnected, setIsError, setIsLoaded } = AppStateSlice.actions
+export const { setStatus, setAlarmProfiles, setIsConnected, setIsError, setIsLoaded } = AppStateSlice.actions
 
 export default AppStateSlice.reducer
