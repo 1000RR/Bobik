@@ -4,39 +4,18 @@ const Clock: React.FC = () => {
   const [now, setNow] = useState<Date>(new Date());
 
   useEffect(() => {
-    const updateTime = () => setNow(new Date());
+    let timer: ReturnType<typeof setTimeout>;
 
-    // Calculate delay until the next full second
-    const msUntilNextSecond = 1000 - new Date().getMilliseconds();
+    // One timer, set again on every tick for the next full second, so the clock never drifts
+    const scheduleTick = () => {
+      timer = setTimeout(() => {
+        setNow(new Date());
+        scheduleTick();
+      }, 1000 - new Date().getMilliseconds());
+    };
 
-    // Timeout to sync at next second boundary
-    const secondTimeout = setTimeout(() => {
-      updateTime();
-
-      // Tick every 1 second exactly
-      const secondInterval = setInterval(updateTime, 1000);
-
-      // Also set up a resync at the next top of the hour
-      const d = new Date();
-      const msUntilNextHour =
-        (60 - d.getMinutes()) * 60 * 1000 -
-        d.getSeconds() * 1000 -
-        d.getMilliseconds();
-
-      const hourTimeout = setTimeout(() => {
-        // Clear the second interval and restart sync logic
-        clearInterval(secondInterval);
-        updateTime(); // force update at hour boundary
-      }, msUntilNextHour);
-
-      // Cleanup
-      return () => {
-        clearInterval(secondInterval);
-        clearTimeout(hourTimeout);
-      };
-    }, msUntilNextSecond);
-
-    return () => clearTimeout(secondTimeout);
+    scheduleTick();
+    return () => clearTimeout(timer);
   }, []);
 
   return (
