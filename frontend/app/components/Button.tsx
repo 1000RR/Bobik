@@ -84,10 +84,11 @@ const Button: React.FC<{
     buttonText?: string,
     style?: React.CSSProperties,
     onClick?: React.MouseEventHandler<HTMLButtonElement>,
-    id?: string
-}> = ({ className, children, buttonText, style, onClick, id}) => {
+    id?: string,
+    type?: "button" | "submit"
+}> = ({ className, children, buttonText, style, onClick, id, type}) => {
     return (
-        <CompositeStyledButton id={id} className={`base-button ${className}`} style={style} onClick={(e)=>{e.currentTarget.blur(); onClick? onClick(e) : (()=>{})();}}>
+        <CompositeStyledButton id={id} type={type} className={`base-button ${className}`} style={style} onClick={(e)=>{e.currentTarget.blur(); onClick? onClick(e) : (()=>{})();}}>
             {buttonText}
             {children}
         </CompositeStyledButton>

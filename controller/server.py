@@ -143,10 +143,7 @@ async def disconnect(sid):
 # the answer goes back as the acknowledgement. New events are sent to everyone by sendEventChanges
 @sio.on("getEvents")
 async def getEvents(sid, message):
-    before = message.get("before")
-    if before is not None and type(before) is not int:
-        return {"error": "before must be an id"}
-    return await asyncio.to_thread(alarm.eventLog.page, before, message.get("includeCleared") is True)
+    return await asyncio.to_thread(alarm.eventLog.answer, message)
 
 
 @sio.on("getStatus")

@@ -11,12 +11,13 @@ export type LoggedEvent = {
 	at: number; //seconds since 1970
 	event: string;
 	source: string;
+	text: string; //the event and its source as shown
 	clearedAt: number | null;
 }
 
 export type EventPage = {
 	events: LoggedEvent[]; //oldest first
-	more: boolean; //there are older ones
+	more: boolean; //there are others further in the direction that was asked for
 	saved: boolean; //false: the controller can't write them to its storage
 }
 
@@ -103,10 +104,16 @@ export const onEventChanges = (onChanges: (changes: EventChanges) => void, onCon
   };
 };
 
-/** The latest events before the one with this id, or the latest of all */
-export const getEvents = async (before: number | null, includeCleared: boolean): Promise<EventPage> => {
+/** The events just before or just after the one with this id, or the latest of all. Oldest first */
+export type EventFilter = {
+	includeCleared: boolean;
+	words: string[]; //events have all of these
+	timeZone: string; //the words can be from the time as shown here
+}
+
+export const getEvents = async (request: { before?: number, after?: number } & EventFilter): Promise<EventPage> => {
   if (!comAPI) throw new Error("Not connected yet");
-  return await comAPI.request('getEvents', {before, includeCleared}) as EventPage;
+  return await comAPI.request('getEvents', request) as EventPage;
 };
 
 export const emitGarageDoorToggleEvent = () => {

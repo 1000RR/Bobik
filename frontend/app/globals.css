@@ -44,14 +44,17 @@ pre {
 	min-width: 100%;
 	height: fit-content;
 	width: 0px;
-	color: black;
-	line-height: 20px;
-  	padding: 0px; /* adjust as needed */
-  	border-radius: 5px;
-    background-blend-mode: color-burn;
+	padding: 0px; /* adjust as needed */
 	overflow-y: none;
 	overflow-x: auto;
+}
 
+pre, .past-events { /*a stripe is as high as a line*/
+	color: black;
+	font-family: monospace;
+	line-height: 20px;
+	border-radius: 5px;
+	background-blend-mode: color-burn;
 	background: 
 	repeating-linear-gradient(
 		to bottom,
@@ -527,7 +530,7 @@ pre {
 	color: white;
 }
 
-/* The Bottom and Top buttons share a row. No sticky, gap or vw here: old iPads get those wrong */
+/* The buttons that go to either end share a row. No sticky, gap or vw here: old iPads get those wrong */
 .scroll-btns {
 	display: flex;
 	width: 100%;
@@ -557,12 +560,61 @@ pre {
 	opacity: 1;
 }
 
+.event-search {
+	display: flex;
+	flex-shrink: 0;
+	width: 100%;
+}
+
+.event-search-text {
+	flex: 1 1 0%;
+	min-width: 0;
+	height: 40px;
+	padding: 0 8px;
+	border-radius: 5px;
+	background: white;
+	color: black; /*else white like the panel's texts*/
+	-webkit-appearance: none; /*no inner shadow on older iPads*/
+	font-size: 16px; /*iPhones zoom in on anything smaller*/
+}
+
+.event-search-btn {
+	flex-shrink: 0;
+	width: auto !important;
+	height: 40px !important;
+	margin-left: 10px;
+	padding: 0 12px;
+	font-size: 20px !important;
+	cursor: pointer;
+}
+
+@media (max-width: 500px) { /*the buttons go below, or there'd be no space left to type*/
+	.event-search {
+		flex-wrap: wrap;
+	}
+
+	.event-search-text {
+		flex-basis: calc(100% - 145px); /*leaves room for the checkbox and its text only*/
+	}
+
+	.event-search-btn {
+		flex: 1 1 0%;
+		order: 1;
+		margin-top: 10px;
+	}
+
+	.event-search-btn:first-of-type {
+		margin-left: 0;
+	}
+}
+
 .show-cleared {
 	display: flex;
 	flex-shrink: 0;
 	align-items: center;
 	margin-left: 10px;
 	font-size: 16px;
+	line-height: 1.1;
 	cursor: pointer;
 }
 
@@ -586,40 +638,24 @@ pre {
 	overflow-x: hidden;
 	overflow-y: auto;
 	overflow-anchor: none; /*PastEvents.tsx does it, for Safari too*/
-	overscroll-behavior: none;
-	border-radius: 5px;
-	background: #ffffe0;
-	color: black;
 }
 
-.past-event {
-	padding: 4px 8px;
-	border-bottom: 1px solid #e6e2b0;
-	font-size: 15px;
-	line-height: 20px;
+.past-event { /*no space or lines between them, to stay in step with the stripes*/
+	padding: 0 8px 0 calc(8px + 2ch);
+	text-indent: -2ch; /*shows where the next one starts when one takes several lines*/
 	overflow-wrap: break-word;
 }
 
 .past-event > span {
-	margin-right: 12px;
+	margin-right: 1ch;
 }
 
 .past-event-time {
 	white-space: nowrap;
-	font-variant-numeric: tabular-nums;
-}
-
-.past-event-name {
-	font-weight: bold;
 }
 
 .past-event.cleared {
-	background: #eceade;
-	color: #6b6b6b;
-}
-
-.past-event.cleared .past-event-name {
-	font-weight: normal;
+	color: #757575;
 }
 
 .past-events-note {
@@ -964,7 +1000,7 @@ img {
 		scale: .9 !important;
 	}
 
-	pre {
+	pre, .past-events {
 		font-size: 14px !important;
 	}
 

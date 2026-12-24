@@ -2,7 +2,7 @@
 
 Speaks the same Socket.IO events as controller/server.py, over plain HTTP on localhost.
 Arm, disarm, profile, email profile, garage door and clear-data change in-memory state; every other
-button is only recorded as a past event. The past events start with a few hundred made-up ones.
+button is only recorded as a past event. The past events start with several thousand made-up ones.
 
     npm run fake-server   # this file
     npm run dev:fake      # the UI, pointed at it
@@ -47,17 +47,20 @@ event_log_folder = tempfile.TemporaryDirectory()
 event_log = EventLog(str(Path(event_log_folder.name) / "events.db"))
 
 
+MADE_UP_EVENTS = 7000  # more than the 500 in the page and the 5000 in memory
+
+
 def add_made_up_events():
     names = [name.split("|")[1].strip() + " " + id for id, name in devices.items()]
     now = time.time()
-    for number in range(320):
+    for number in range(MADE_UP_EVENTS):
         event, source = [
             ("SENSOR TRIGGERED WITH NO ALARM", names[number // 4 % len(names)]),
             ("SENSOR TRIGGER STOPPED", names[number // 4 % len(names)]),
             ("ARMED", "FAKE SERVER"),
             ("DISARMED", "FAKE SERVER"),
         ][number % 4]
-        event_log.add(event, source, at=now - (320 - number) * 1000)
+        event_log.add(event, source, at=now - (MADE_UP_EVENTS - number) * 1000)
         if number == 119:
             event_log.clear()
 
@@ -193,9 +196,7 @@ async def connect(sid, environ, auth=None):
 
 @sio.on("getEvents")
 async def get_events(sid, message):
-    return await asyncio.to_thread(
-        event_log.page, message.get("before"), message.get("includeCleared") is True
-    )
+    return await asyncio.to_thread(event_log.answer, message)
 
 
 @sio.on("getAlarmProfiles")

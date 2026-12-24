@@ -6,14 +6,35 @@ Nothing is ever deleted. Clearing only marks events.
 """
 import os
 import queue
+import re
 import sqlite3
 import threading
 import time
+from datetime import datetime
+from functools import lru_cache
+from zoneinfo import ZoneInfo
 
 FILE_NAME = "events.db"
-PAGE_SIZE = 50
+PAGE_SIZE = 100
 RETRY_FILE_EVERY_SEC = 60
 MAX_BATCH = 500
+SEARCH_ROWS_AT_ONCE = 2000  # new events can be written in between
+MAX_SEARCH_LENGTH = 200
+
+# how the front end shows them
+READABLE_EVENTS = {
+    "ARMED": "Armed",
+    "DISARMED": "Disarmed",
+    "SENSOR TRIGGERED WITH ALARM": "ALARM, sensor triggered",
+    "SENSOR TRIGGERED WITH NO ALARM": "Sensor triggered, no alarm",
+    "SENSOR TRIGGER STOPPED": "Sensor trigger stopped",
+    "NEW MISSING DEVICE, ALARM": "ALARM, device missing",
+    "NEW MISSING DEVICE, NO ALARM": "Device missing, no alarm",
+    "MISSING DEVICE IS BACK ONLINE": "Device back online",
+    "NEW MEMBER": "New device",
+    "FINISHED ALARM": "Alarm finished",
+}
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 # at and cleared_at are seconds since 1970
 SCHEMA = """
@@ -43,6 +64,32 @@ def _connect(path):
 
 def _is_damaged(error):
     return "malformed" in str(error) or "not a database" in str(error)
+
+
+@lru_cache(maxsize=1000)  # there are few different ones
+def get_text(event, source):
+    readable = READABLE_EVENTS.get(event) or re.sub(r"^SET PROFILE : \d+ - ", "Profile set: ", event)
+    return f"{readable} {re.sub('^missing ', '', source)}"
+
+
+def get_matcher(words, zone):
+    """Says if an event has all the words, in any order, in what is shown or in the type that is stored.
+    They match from the start of a word: "armed" doesn't find "disarmed". The 0x of an address can be left out.
+    PastEvents.tsx does the same for new events, in src/EventSearch.ts."""
+    patterns = [
+        re.compile((r"(?:^|[\W_])(?:0x)?" if word[0].isalnum() else "") + re.escape(word))
+        for word in (word.lower() for word in words)
+    ]
+    this_year = datetime.now(zone).year
+
+    def matches(at, event, source):
+        time = datetime.fromtimestamp(at, zone)
+        year = "" if time.year == this_year else f"{time.year} "
+        clock = f"{time.day:02} {time.hour:02}:{time.minute:02}:{time.second:02}"
+        text = f"{year}{MONTHS[time.month - 1]} {clock} {get_text(event, source)}\n{event}".lower()
+        return all(pattern.search(text) for pattern in patterns)
+
+    return matches
 
 
 class EventLog:
@@ -86,33 +133,73 @@ class EventLog:
         self._queue.put(("flush", written))
         return written.wait(timeout)
 
-    def page(self, before=None, include_cleared=False, limit=PAGE_SIZE):
-        """The latest events with an id below before (None: the latest of all), oldest first."""
-        conditions, values = [], []
-        if before is not None:
-            conditions.append("id < ?")
-            values.append(before)
-        if not include_cleared:
-            conditions.append("cleared_at IS NULL")
-        where = "WHERE " + " AND ".join(conditions) if conditions else ""
+    def page(self, before=None, include_cleared=False, limit=PAGE_SIZE, after=None, matches=None):
+        """The events next to an id, oldest first: the ones just before it, or the ones just after it.
+        Without an id, the latest of all. "more" says if there are others further in that direction.
+        matches, if set, says which ones to include, see get_matcher()."""
+        forward = after is not None
+        edge = after if forward else before
+        count = SEARCH_ROWS_AT_ONCE if matches else limit + 1
         rows = []
         try:
-            with self._db_lock:
-                rows = self._db.execute(
-                    f"SELECT {COLUMNS} FROM events {where} ORDER BY id DESC LIMIT ?",
-                    (*values, limit + 1),
-                ).fetchall()
+            while True:
+                read = self._read(edge, forward, include_cleared, count)
+                rows += [row for row in read if matches(*row[1:4])] if matches else read
+                if len(rows) > limit or len(read) < count:
+                    break
+                edge = read[-1][0]
         except sqlite3.Error as error:
             print(f"EVENT LOG: could not read: {error}", flush=True)
+        page = rows[:limit]
+        if not forward:
+            page.reverse()
         return {
-            "events": [self._to_dict(row) for row in reversed(rows[:limit])],
+            "events": [self._to_dict(row) for row in page],
             "more": len(rows) > limit,
             "saved": self.saved,
         }
 
+    def _read(self, edge, forward, include_cleared, count):
+        conditions, values = [], []
+        if edge is not None:
+            conditions.append("id > ?" if forward else "id < ?")
+            values.append(edge)
+        if not include_cleared:
+            conditions.append("cleared_at IS NULL")
+        where = "WHERE " + " AND ".join(conditions) if conditions else ""
+        with self._db_lock:
+            return self._db.execute(
+                f"SELECT {COLUMNS} FROM events {where} ORDER BY id {'ASC' if forward else 'DESC'} LIMIT ?",
+                (*values, count),
+            ).fetchall()
+
+    def answer(self, message):
+        """page() for a request from the front end:
+        {before or after: an id, includeCleared, words: to search for, timeZone: the one the times are shown in}"""
+        before, after, words = message.get("before"), message.get("after"), message.get("words") or []
+        if any(id is not None and type(id) is not int for id in (before, after)):
+            return {"error": "before and after must be ids"}
+        if (
+            not isinstance(words, list)
+            or not all(isinstance(word, str) and word for word in words)
+            or sum(map(len, words)) > MAX_SEARCH_LENGTH
+        ):
+            return {"error": "words must be a short list of texts"}
+        matches = None
+        if words:
+            try:
+                matches = get_matcher(words, ZoneInfo(message.get("timeZone")))
+            except (KeyError, OSError, TypeError, ValueError):
+                return {"error": "unknown timeZone"}
+        return self.page(before, message.get("includeCleared") is True, after=after, matches=matches)
+
     @staticmethod
     def _to_dict(row):
-        return dict(zip(("id", "at", "event", "source", "clearedAt"), row))
+        id, at, event, source, cleared_at = row
+        return {
+            "id": id, "at": at, "event": event, "source": source,
+            "text": get_text(event, source), "clearedAt": cleared_at,
+        }
 
     # Below: only used by the writing thread, except from __init__
 
